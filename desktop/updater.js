@@ -2,10 +2,10 @@
 // 1. asks GitHub for the latest release, 2. if it is newer asks the user, 3. downloads the new Setup with a progress bar,
 // 4. runs it silently: it closes the app, installs over it (settings are kept) and opens it again.
 // Every failure (offline, rate limit...) is silent: the app just opens normally.
-const { app, dialog, BrowserWindow } = require("electron");
+const { app, dialog } = require("electron");
 const https = require("https");
 const fs = require("fs");
-const os = require("os");
+const crypto = require("crypto");
 const path = require("path");
 const { spawn } = require("child_process");
 
@@ -53,6 +53,13 @@ function download(url, dest, onProgress, hops = 0) {
 }
 
 
+// GitHub gives the size of each release file and its checksum ("sha256:..."): a cut or altered Setup is not run.
+function intact(file, asset) {
+  if (asset.size && fs.statSync(file).size !== asset.size) return false;
+  const m = /^sha256:([0-9a-f]{64})$/i.exec(asset.digest || "");
+  return !m || crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex") === m[1].toLowerCase();
+}
+
 /**
  * opts: { repo: "owner/Name", asset: "Name-Setup.exe", name: "Name", getWin: () => BrowserWindow|null }
  */
@@ -74,14 +81,25 @@ async function start(opts) {
     });
     if (r.response !== 0) return;
 
-    const setup = path.join(os.tmpdir(), `${opts.name}-Setup-${latest}.exe`);
+    const temp = path.join(app.getPath("userData"), "temp");   // emptied by main.js at the next start
+    fs.mkdirSync(temp, { recursive: true });
+    const setup = path.join(temp, `${opts.name}-Setup-${latest}.exe`);
     const setBar = (f) => { const w = opts.getWin && opts.getWin(); if (w && !w.isDestroyed()) { w.setProgressBar(f); w.setTitle(`${opts.name} - downloading update ${Math.round(Math.max(f, 0) * 100)}%`); } };
     await download(asset.browser_download_url, setup + ".part", setBar);
+    if (!intact(setup + ".part", asset)) { fs.unlinkSync(setup + ".part"); throw new Error("damaged download"); }
     fs.renameSync(setup + ".part", setup);
     setBar(-1);
-    spawn(setup, ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-"], { detached: true, stdio: "ignore" }).unref();
-    for (const w of BrowserWindow.getAllWindows()) { try { w.destroy(); } catch (_) { /* */ } }
-    app.exit(0);
+    const install = () => {
+      spawn(setup, ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-"], { detached: true, stdio: "ignore" }).unref();
+      app.quit();
+    };
+    const w = opts.getWin && opts.getWin();
+    if (!w || w.isDestroyed()) { install(); return; }
+    // a normal close: the page asks about unsaved changes first. The Setup closes the program by force, so it starts
+    // only when the window is really gone; if the user cancels, that is the next time the program is closed.
+    w.setTitle(opts.name);
+    w.once("closed", install);
+    w.close();
   } catch (e) {
     const w = opts.getWin && opts.getWin();
     if (w && !w.isDestroyed()) { w.setProgressBar(-1); w.setTitle(opts.name); }

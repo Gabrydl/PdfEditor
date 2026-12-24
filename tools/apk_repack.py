@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Rebuild an APK with new assets, zip-align it and sign it (APK Signature Scheme v1 + v2).
 
-usage: apk_repack.py ORIGINAL.apk OUT.apk KEY_DIR [--assets DIR:PREFIX ...] [--version-code N] [--version-name X.Y.Z]
+usage: apk_repack.py ORIGINAL.apk OUT.apk KEY_DIR [--assets DIR:PREFIX ...] [--version-code N] [--version-name X.Y.Z] [--new-key]
 
-KEY_DIR holds key.pem + cert.der; they are created the first time. Keep them: Android only
-installs an update over an app signed with the same key.
+KEY_DIR holds key.pem + cert.der. Keep them: Android only installs an update over an app signed
+with the same key. Without them the tool stops. --new-key makes them, only for a brand-new app.
 """
 import argparse, base64, datetime, hashlib, io, os, struct, sys, zipfile
 from cryptography import x509
@@ -16,10 +16,17 @@ from cryptography.x509.oid import NameOID
 STORE_EXT = (".png", ".jpg", ".jpeg", ".gz", ".woff2", ".webp", ".mp3", ".ogg", ".zip")
 
 # ---------------------------------------------------------------- key
-def load_key(d, cn):
-    os.makedirs(d, exist_ok=True)
+def load_key(d, cn, new_key=False):
     kp, cp = os.path.join(d, "key.pem"), os.path.join(d, "cert.der")
-    if not os.path.exists(kp):
+    missing = [p for p in (kp, cp) if not os.path.isfile(p)]
+    if missing and not new_key:
+        raise SystemExit(f"ERROR: signing key not found: {' and '.join(os.path.abspath(p) for p in missing)}\n"
+                         "Check the key folder: with another key the phone refuses the update. No APK was written.\n"
+                         "(Only for a brand-new app that was never installed: add --new-key)")
+    if new_key and len(missing) < 2:
+        raise SystemExit(f"ERROR: --new-key, but there is already a key in {os.path.abspath(d)}: it is never replaced. No APK was written.")
+    if new_key:
+        os.makedirs(d, exist_ok=True)
         key = rsa.generate_private_key(public_exponent=65537, key_size=3072)
         name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, cn), x509.NameAttribute(NameOID.ORGANIZATION_NAME, "gabrydl99")])
         now = datetime.datetime(2026, 11, 1, tzinfo=datetime.timezone.utc)
@@ -31,6 +38,8 @@ def load_key(d, cn):
         print("new signing key created in", d)
     key = serialization.load_pem_private_key(open(kp, "rb").read(), None)
     cert = x509.load_der_x509_certificate(open(cp, "rb").read())
+    if cert.public_key().public_numbers() != key.public_key().public_numbers():
+        raise SystemExit(f"ERROR: key.pem and cert.der in {os.path.abspath(d)} do not belong together. No APK was written.")
     return key, cert
 
 # ---------------------------------------------------------------- manifest patch (same-length edits in the binary XML)
@@ -146,6 +155,7 @@ def main():
     ap.add_argument("--drop", action="append", default=[], help="remove entries starting with this")
     ap.add_argument("--version-code", type=int); ap.add_argument("--version-name"); ap.add_argument("--old-version-name")
     ap.add_argument("--cn", default="gabrydl99")
+    ap.add_argument("--new-key", action="store_true", help="make the first key of a brand-new app in KEY_DIR")
     a = ap.parse_args()
 
     src = zipfile.ZipFile(a.original)
@@ -168,7 +178,7 @@ def main():
                 p = os.path.join(root, f)
                 rel = os.path.relpath(p, d).replace(os.sep, "/")
                 entries.append((prefix + rel, open(p, "rb").read(), f.lower().endswith(STORE_EXT) or f.endswith(".wasm")))
-    key, cert = load_key(a.keydir, a.cn)
+    key, cert = load_key(a.keydir, a.cn, a.new_key)
     # resources.arsc must be stored and aligned (Android 11+); put it early like the build tools do
     entries.sort(key=lambda e: (e[0] != "AndroidManifest.xml", not e[0].startswith("res/") and e[0] != "resources.arsc", 0))
     entries = [(n, d, True if n == "resources.arsc" else s) for n, d, s in entries]

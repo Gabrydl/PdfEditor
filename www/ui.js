@@ -16,6 +16,16 @@ export function tx(s) {
     .replace(/on (this|the) phone/g, "on this computer").replace(/to phone/g, "to this computer");
 }
 
+/** tx() on the app's own words only: never on what is in an editing box (it gets written into the PDF)
+ *  or on text taken from a file (translate="no"). */
+function txWords(root) {
+  if (PHONE) return;
+  const it = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let n = it.nextNode(); n; n = it.nextNode()) {
+    if (!n.parentElement.closest("textarea, [translate=no]")) n.nodeValue = tx(n.nodeValue);
+  }
+}
+
 export function fmtSize(n) {
   if (n < 1024) return n + " B";
   if (n < 1048576) return (n / 1024).toFixed(0) + " KB";
@@ -151,7 +161,8 @@ export function sheet(html, onReady, kind = "") {
     // one sheet replacing another: keep the backdrop, only the content changes
     const swap = !box.classList.contains("hidden");
     clearTimeout(sheetTimer);
-    card.innerHTML = tx(html);
+    card.innerHTML = html;
+    txWords(card);
     box.classList.remove("hidden", "closing", "swap");
     box.classList.toggle("menu", kind === "menu");
     box.classList.toggle("wide-sheet", kind === "wide-sheet");
@@ -197,7 +208,7 @@ export function confirmBox(title, text, ok = "OK", cancel = T("Cancel")) {
 export function choose(title, items, note = "", kind = "") {
   return sheet(`<h3>${esc(title)}</h3>${note ? `<p class="muted small">${esc(note)}</p>` : ""}<div class="list">` +
     items.map((it, k) => `<button class="item" data-k="${k}">${it.html || (it.icon ? icon(it.icon) : "")}
-      <span><b style="font-weight:500">${esc(it.label)}</b>${it.sub ? `<br><span class="muted small">${esc(it.sub)}</span>` : ""}</span></button>`).join("") + "</div>",
+      <span><b style="font-weight:500"${it.rawLabel ? ' translate="no"' : ""}>${esc(it.label)}</b>${it.sub ? `<br><span class="muted small"${it.rawSub ? ' translate="no"' : ""}>${esc(it.sub)}</span>` : ""}</span></button>`).join("") + "</div>",
   card => card.querySelectorAll(".item").forEach(b => { b.onclick = () => closeSheet(items[+b.dataset.k].value); }), kind);
 }
 
@@ -402,7 +413,7 @@ export const MIME = {
 
 /** A finished file: offer Save / Share / Open. */
 export async function deliver(bytes, name, mime, title = T("Ready")) {
-  const v = await sheet(`<h3>${esc(title)}</h3><p class="muted">${esc(name)}, ${fmtSize(bytes.length)}</p>
+  const v = await sheet(`<h3>${esc(title)}</h3><p class="muted"><span translate="no">${esc(name)}</span>, ${fmtSize(bytes.length)}</p>
     <button class="item" data-v="save">${icon("save")}<span>${PHONE ? T("Save to phone") : T("Save as…")}</span></button>
     ${PHONE ? `<button class="item" data-v="share">${icon("link")}<span>Share</span></button>` : ""}
     <button class="item" data-v="open">${icon("open")}<span>${PHONE ? T("Open with another app") : T("Open now")}</span></button>`,

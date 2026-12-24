@@ -214,7 +214,7 @@
 214|Vali Windowsi sätetes .pdf-failide jaoks PdfEditor.
 215|Lehekülgede vaates, ja vahekaardile nende kopeerimiseks
 216|Initsiaalid
-217|Initsiaalid {0}{1}
+217|Initsiaalid {0}
 218|Lisa fail
 219|Lisa lehekülg
 220|Lisa leheküljed
@@ -350,7 +350,6 @@
 350|Lehekülg {0}\n{1}
 351|Lehekülg {0}/{1}
 352|Lehekülg {0}/{1} ·
-353|Lehekülg {0}{1}
 354|Leheküljed
 355|Leheküljed lisatud.
 356|Lehekülgede vaade (korralda)
@@ -446,7 +445,7 @@
 447|Lehed
 448|Näita hiljutistes väikest eelvaadet
 449|Allkiri
-450|Allkiri {0}{1}
+450|Allkiri {0}
 451|Allkirjastamine…
 452|Suurus
 453|Slaid
@@ -592,3 +591,10 @@
 593|· {0} eemaldatud
 594|„Ava PdfEditoriga” paremklõpsu menüüs
 595|„{0}” on kaitstud.
+596|See PDF on digitaalselt allkirjastatud
+597|Muudatuste salvestamine muudab digitaalallkirja kehtetuks.
+598|Salvesta koopia
+599|Allkirjastatud originaal jääb muutmata.
+600|Salvesta ikkagi
+601|Teised programmid näitavad, et allkiri ei kehti.
+602|Parool ei tohi sisaldada koma.

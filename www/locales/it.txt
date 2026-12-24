@@ -214,7 +214,7 @@
 214|In Impostazioni di Windows scegli PdfEditor per i file .pdf.
 215|Nella vista Pagine, e su una scheda per copiarle
 216|Iniziali
-217|Iniziali {0}{1}
+217|Iniziali {0}
 218|Inserisci file
 219|Inserisci pagina
 220|Inserisci pagine
@@ -350,7 +350,6 @@
 350|Pagina {0}\n{1}
 351|Pagina {0} di {1}
 352|Pagina {0} di {1} ·
-353|Pagina {0}{1}
 354|Pagine
 355|Pagine aggiunte.
 356|Vista Pagine (organizza)
@@ -446,7 +445,7 @@
 447|Fogli
 448|Mostra una piccola anteprima nei Recenti
 449|Firma
-450|Firma {0}{1}
+450|Firma {0}
 451|Firma in corso…
 452|Dimensione
 453|Diapositiva
@@ -592,3 +591,10 @@
 593|· {0} rimosse
 594|“Apri con PdfEditor” nel menu del tasto destro
 595|“{0}” è protetto.
+596|Questo PDF è firmato digitalmente
+597|Salvando le modifiche la firma digitale non è più valida.
+598|Salva una copia
+599|L'originale firmato resta com'è.
+600|Salva comunque
+601|Gli altri programmi diranno che la firma non è valida.
+602|La password non può contenere una virgola.

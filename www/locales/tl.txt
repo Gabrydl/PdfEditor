@@ -214,7 +214,7 @@
 214|Sa Windows Settings, piliin ang PdfEditor para sa mga .pdf file.
 215|Sa view na Pahina, at sa isang tab para kopyahin ang mga ito
 216|Initials
-217|Initials {0}{1}
+217|Initials {0}
 218|Magsingit ng file
 219|Magsingit ng pahina
 220|Magsingit ng mga pahina
@@ -350,7 +350,6 @@
 350|Pahina {0}\n{1}
 351|Pahina {0} ng {1}
 352|Pahina {0} ng {1} ·
-353|Pahina {0}{1}
 354|Mga pahina
 355|Naidagdag ang mga pahina.
 356|View na Pahina (ayusin)
@@ -446,7 +445,7 @@
 447|Mga sheet
 448|Magpakita ng maliit na larawan sa Kamakailan
 449|Pirma
-450|Pirma {0}{1}
+450|Pirma {0}
 451|Pumipirma…
 452|Laki
 453|Slide
@@ -592,3 +591,10 @@
 593|· {0} inalis
 594|“Buksan gamit ang PdfEditor” sa right-click menu
 595|Protektado ang “{0}”.
+596|May digital signature ang PDF na ito
+597|Masisira ang digital signature kapag na-save ang mga pagbabago.
+598|Mag-save ng kopya
+599|Mananatiling ganoon ang pinirmahang orihinal.
+600|I-save pa rin
+601|Sasabihin ng ibang program na hindi valid ang pirma.
+602|Hindi puwedeng may kuwit ang password.

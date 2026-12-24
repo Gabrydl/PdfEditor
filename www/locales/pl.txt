@@ -214,7 +214,7 @@
 214|W Ustawieniach Windows wybierz PdfEditor dla plików .pdf.
 215|W widoku Strony, a na kartę, żeby je skopiować
 216|Inicjały
-217|Inicjały {0}{1}
+217|Inicjały {0}
 218|Wstaw plik
 219|Wstaw stronę
 220|Wstaw strony
@@ -350,7 +350,6 @@
 350|Strona {0}\n{1}
 351|Strona {0} z {1}
 352|Strona {0} z {1} ·
-353|Strona {0}{1}
 354|Strony
 355|Dodano strony.
 356|Widok stron (porządkowanie)
@@ -446,7 +445,7 @@
 447|Arkusze
 448|Pokazuj miniaturę w Ostatnich
 449|Podpis
-450|Podpis {0}{1}
+450|Podpis {0}
 451|Podpisywanie…
 452|Rozmiar
 453|Slajd
@@ -592,3 +591,10 @@
 593|· usunięto {0}
 594|„Otwórz w PdfEditor” w menu prawego przycisku
 595|„{0}” jest chroniony.
+596|Ten PDF jest podpisany cyfrowo
+597|Zapisanie zmian unieważni podpis cyfrowy.
+598|Zapisz kopię
+599|Podpisany oryginał pozostanie bez zmian.
+600|Zapisz mimo to
+601|Inne programy pokażą, że podpis jest nieważny.
+602|Hasło nie może zawierać przecinka.

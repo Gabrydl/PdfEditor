@@ -214,7 +214,7 @@
 214|V Nastavení Windows zvolte PdfEditor pro soubory .pdf.
 215|V zobrazení Stránky, a na kartu pro jejich zkopírování
 216|Iniciály
-217|Iniciály {0}{1}
+217|Iniciály {0}
 218|Vložit soubor
 219|Vložit stránku
 220|Vložit stránky
@@ -350,7 +350,6 @@
 350|Stránka {0}\n{1}
 351|Stránka {0} z {1}
 352|Stránka {0} z {1} ·
-353|Stránka {0}{1}
 354|Stránky
 355|Stránky přidány.
 356|Zobrazení stránek (uspořádat)
@@ -446,7 +445,7 @@
 447|Listy
 448|Zobrazovat malý náhled v Nedávných
 449|Podpis
-450|Podpis {0}{1}
+450|Podpis {0}
 451|Podepisuje se…
 452|Velikost
 453|Snímek
@@ -592,3 +591,10 @@
 593|· odebráno {0}
 594|„Otevřít v PdfEditor“ v nabídce pravého tlačítka
 595|„{0}“ je chráněný.
+596|Tento PDF je digitálně podepsaný
+597|Uložením změn přestane být digitální podpis platný.
+598|Uložit kopii
+599|Podepsaný originál zůstane, jak je.
+600|Přesto uložit
+601|Ostatní programy oznámí, že podpis není platný.
+602|Heslo nesmí obsahovat čárku.

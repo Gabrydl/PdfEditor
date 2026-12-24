@@ -101,6 +101,7 @@ button:focus:not(:focus-visible) { outline: none; }
 .brand h1 { font-size: 21px; font-weight: 650; letter-spacing: -.015em; line-height: 1.15; }
 .brand p { font-size: 13.5px; }
 .brand .icon-btn { margin-left: auto; }
+.brand .icon-btn + .icon-btn { margin-left: 0; }
 .logo { width: 44px; height: 44px; border-radius: 11px; box-shadow: 0 4px 12px -4px rgba(213, 51, 58, .5); }
 
 .opener { display: flex; align-items: center; gap: 12px; width: 100%; padding: 15px 18px; border-radius: var(--r-l);

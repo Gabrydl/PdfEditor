@@ -214,7 +214,7 @@
 214|U postavkama sistema Windows odaberi PdfEditor za .pdf datoteke.
 215|U prikazu Stranice, a na karticu da ih kopiraš
 216|Inicijali
-217|Inicijali {0}{1}
+217|Inicijali {0}
 218|Umetni datoteku
 219|Umetni stranicu
 220|Umetni stranice
@@ -350,7 +350,6 @@
 350|Stranica {0}\n{1}
 351|Stranica {0} od {1}
 352|Stranica {0} od {1} ·
-353|Stranica {0}{1}
 354|Stranice
 355|Stranice dodane.
 356|Prikaz stranica (organizovanje)
@@ -446,7 +445,7 @@
 447|Listovi
 448|Prikaži malu sličicu u Nedavnima
 449|Potpis
-450|Potpis {0}{1}
+450|Potpis {0}
 451|Potpisivanje…
 452|Veličina
 453|Slajd
@@ -592,3 +591,10 @@
 593|· uklonjeno {0}
 594|„Otvori u PdfEditoru” u meniju desnog klika
 595|„{0}” je zaštićen.
+596|Ovaj PDF je digitalno potpisan
+597|Spremanjem izmjena digitalni potpis prestaje važiti.
+598|Spremi kopiju
+599|Potpisani original ostaje kakav jeste.
+600|Ipak spremi
+601|Drugi programi će javiti da potpis nije važeći.
+602|Lozinka ne može sadržavati zarez.

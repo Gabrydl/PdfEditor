@@ -1,5 +1,5 @@
 // PdfEditor: the whole user interface. The same code runs in the Android app (WebView) and in the Windows app (Electron).
-import { T, languageButton } from "./i18n.js";
+import { T, LANG, languageButton } from "./i18n.js";
 import { icon } from "./icons.js";
 import {
   $, esc, A, D, PHONE, tx, droppedFiles, call, toast, task, busy, idle, progress, busyState, checkCancel, sheet, sheetOpen, closeSheet, alertBox, confirmBox,
@@ -20,7 +20,7 @@ for (const id of ["themeBtn", "themeBtn2"]) { const tb = document.getElementById
 
 // Update check (phone app): looks at the latest GitHub release when the app opens. The Windows app does the same in desktop/updater.js.
 const REPO = "Gabrydl/PdfEditor";
-const APP_VERSION = "1.7.0";   // phone app version; the release build keeps it equal to desktop/package.json
+const APP_VERSION = "1.8.0";   // phone app version; the release build keeps it equal to desktop/package.json
 
 // ================================================================== state
 const S = {
@@ -81,7 +81,12 @@ let TABS = [];
 const tabOf = (doc) => TABS.find(t => t.doc === doc);
 
 const screens = ["home", "viewer", "organize", "reading", "compare"];
-function show(name) { screens.forEach(s => $(s).classList.toggle("active", s === name)); }
+function show(name) {
+  // the reading position can only be measured while the viewer is on screen: note it before leaving
+  if (name !== "viewer" && curScreen() === "viewer" && S.doc) keepPlace();
+  screens.forEach(s => $(s).classList.toggle("active", s === name));
+}
+function keepPlace() { const t = tabOf(S.doc); if (t) t.page = currentPage(); rememberPage(); }
 const curScreen = () => screens.find(s => $(s).classList.contains("active"));
 
 // ================================================================== theme
@@ -195,8 +200,8 @@ function drawRecent() {
   $("recent").classList.toggle("thumbs", thumbs);
   const where = (f) => f.path ? esc(f.path.replace(/[\\/][^\\/]*$/, "")) : (f.size ? fmtSize(f.size) : "");
   $("recent").innerHTML = list.slice(0, thumbs ? 12 : 8).map((f, k) => thumbs
-    ? `<button class="rec card" data-k="${k}" title="${esc(f.path || f.name)}"><span class="rt">${f.thumb ? `<img src="${f.thumb}" alt="">` : icon("pdf")}</span><b>${esc(f.name)}</b><small class="${f.path && !f.page ? "" : "ltr"}">${f.page ? T("Page {0}{1}", f.page, 1) : where(f)}</small></button>`
-    : `<button class="rec" data-k="${k}" title="${esc(f.path || f.name)}">${icon("pdf")}<span><b>${esc(f.name)}</b><small class="${f.path && !f.page ? "" : "ltr"}">${f.page ? T("Page {0}{1}", f.page, 1) : where(f)}&lrm;</small></span></button>`).join("");
+    ? `<button class="rec card" translate="no" data-k="${k}" title="${esc(f.path || f.name)}"><span class="rt">${f.thumb ? `<img src="${f.thumb}" alt="">` : icon("pdf")}</span><b>${esc(f.name)}</b><small class="${f.path && !f.page ? "" : "ltr"}">${f.page ? T("Page {0}", f.page + 1) : where(f)}</small></button>`
+    : `<button class="rec" translate="no" data-k="${k}" title="${esc(f.path || f.name)}">${icon("pdf")}<span><b>${esc(f.name)}</b><small class="${f.path && !f.page ? "" : "ltr"}">${f.page ? T("Page {0}", f.page + 1) : where(f)}&lrm;</small></span></button>`).join("");
 }
 /** Put a file at the top of Recent. On the phone `bytes` is the copy that will be reopened. */
 async function addRecent(f, thumb = null, bytes = null) {
@@ -238,7 +243,7 @@ async function recentThumb(d) {
 // where each file was left (by path on PC, by name + size on the phone)
 const placeKey = (f) => f ? (f.path || f.recentKey || (f.name + ":" + (f.size || 0))) : "";
 function rememberPage() {
-  if (!P.lastPage || !S.doc || !S.doc.file) return;
+  if (!P.lastPage || !S.doc || !S.doc.file || curScreen() !== "viewer") return;
   const k = placeKey(S.doc.file);
   if (!k) return;
   const map = storeGet("lastPages", {});
@@ -300,7 +305,7 @@ async function openFile(f, given = null) {
     await addRecent(f, null, keep);
     recentThumb(S.doc);
     const last = P.lastPage && storeGet("lastPages", {})[k];
-    if (last && last.page > 0 && last.page < S.doc.pages.length) { requestAnimationFrame(() => goToPage(last.page, false)); toast(T("Back where you left it: page {0}.", last.page + 1)); }
+    if (last && last.page > 0 && last.page < S.doc.pages.length) { goToPage(last.page, false); toast(T("Back where you left it: page {0}.", last.page + 1)); }
   }
   return ok;
 }
@@ -374,17 +379,27 @@ async function confirmLeave() {
 async function saveDoc(asNew) {
   if (!S.doc) return false;
   const d = S.doc;
+  let name = d.name.toLowerCase().endsWith(".pdf") ? d.name : d.name + ".pdf";
+  if (!asNew && d.signed && d.file && d.file.token && d.canSave) {
+    const v = await choose(T("This PDF is digitally signed"), [
+      { value: "copy", label: T("Save a copy"), sub: T("The signed original stays as it is."), icon: "copy" },
+      { value: "over", label: T("Save anyway"), sub: T("Other programs will say that the signature is not valid."), icon: "save" },
+      { value: "", label: T("Cancel"), icon: "close" },
+    ], T("Saving your changes breaks the digital signature."));
+    if (!v) return false;
+    if (v === "copy") { asNew = true; name = baseName(name) + "-copy.pdf"; }
+  }
   const bytes = await task(T("Saving…"), () => call("save", d.id, {}));
   if (!bytes) return false;
   if (!asNew && d.file && d.file.token && d.canSave) {
-    if (await saveOver(bytes, d.file.token)) { S.dirty = false; markDirty(); toast(T("Saved.")); const t = tabOf(d); if (t) recovery.drop(t.key); keepRecentCopy(d, bytes); return true; }
+    if (await saveOver(bytes, d.file.token)) { S.dirty = false; d.signed = false; markDirty(); toast(T("Saved.")); const t = tabOf(d); if (t) recovery.drop(t.key); keepRecentCopy(d, bytes); return true; }
     toast(T("Could not overwrite the file. Choose where to save it."));
   }
-  const r = await saveAs(bytes, d.name.toLowerCase().endsWith(".pdf") ? d.name : d.name + ".pdf", MIME.pdf);
+  const r = await saveAs(bytes, name, MIME.pdf);
   if (r.ok) {
     S.dirty = false; toast(T("Saved") + (r.name ? ": " + r.name : "."));
     if (r.name) { d.name = r.name; $("docTitle").textContent = r.name; }
-    if (r.path) { d.file = { name: r.name, path: r.path, token: r.path, canSave: true }; d.canSave = true; addRecent(d.file); recentThumb(d); }
+    if (r.path) { d.file = { name: r.name, path: r.path, token: r.path, canSave: true }; d.canSave = true; d.signed = false; addRecent(d.file); recentThumb(d); }
     const t = tabOf(d); if (t) recovery.drop(t.key);
     keepRecentCopy(d, bytes);
     markDirty();
@@ -512,6 +527,7 @@ async function renderPage(i) {
 /** Page content changed: re-render and refresh info (undo state, sizes). */
 async function changed(pages = "all", newInfo = null) {
   S.dirty = true;
+  S.doc.edits = (S.doc.edits || 0) + 1;
   markDirty();
   const inf = newInfo || await call("info", S.doc.id);
   const sizesChanged = inf.pages.length !== S.doc.pages.length || inf.pages.some((p, i) => Math.abs(p.w - S.doc.pages[i].w) > 0.1 || Math.abs(p.h - S.doc.pages[i].h) > 0.1);
@@ -1032,7 +1048,7 @@ async function tapSelect(i, pt) {
 }
 async function annotActions(i, a) {
   const items = [];
-  if (["Text", "FreeText"].includes(a.type) || a.contents) items.push({ value: "text", label: a.type === "FreeText" ? T("Edit text") : T("Edit note"), icon: "edit", sub: a.contents ? a.contents.slice(0, 80) : "" });
+  if (["Text", "FreeText"].includes(a.type) || a.contents) items.push({ value: "text", label: a.type === "FreeText" ? T("Edit text") : T("Edit note"), icon: "edit", sub: a.contents ? a.contents.slice(0, 80) : "", rawSub: true });
   items.push({ value: "color", label: T("Change color"), icon: "color" });
   if (!["Highlight", "Underline", "StrikeOut", "Squiggly"].includes(a.type)) items.push({ value: "move", label: T("Move"), icon: "hand", sub: T("Drag the blue box") });
   items.push({ value: "delete", label: "Delete", icon: "trash" });
@@ -1083,8 +1099,9 @@ async function tapTool(t, i, pt) {
       await apply(T("Adding…"), "addTextBox", [i, [pt[0], pt[1], pt[0] + w, pt[1] + h], r.t, size, S.color, ""], [i]);
     }
   } else if (t === "stamp" && S.pending && S.pending.stamp) {
-    const w = 150, h = 42;
-    await apply(T("Adding…"), "addStamp", [i, [pt[0] - w / 2, pt[1] - h / 2, pt[0] + w / 2, pt[1] + h / 2], null, S.pending.stamp, ""], [i]);
+    const w = 150, h = 42, label = S.pending.stamp;
+    const img = await stampPicture(label, w, h, await call("pageRotation", id, i));
+    await apply(T("Adding…"), "addStamp", [i, [pt[0] - w / 2, pt[1] - h / 2, pt[0] + w / 2, pt[1] + h / 2], img, label, ""], [i]);
   } else if (t === "eraser") {
     const a = await annotAt(i, pt);
     if (a) await apply(T("Deleting…"), "deleteAnnot", [i, a.index], [i]);
@@ -1182,7 +1199,7 @@ async function fillField(i, w) {
   let v;
   if (t === "combobox" || t === "listbox") {
     const opts = (w.options || []).map(o => Array.isArray(o) ? o[o.length - 1] : o);
-    v = await choose(w.name || T("Choose"), opts.map(o => ({ value: String(o), label: String(o), icon: String(o) === w.value ? "check" : "dot" })));
+    v = await choose(w.name || T("Choose"), opts.map(o => ({ value: String(o), label: String(o), rawLabel: true, icon: String(o) === w.value ? "check" : "dot" })));
     if (v == null) return;
   } else {
     const r = await form(w.name || T("Field"), [{ name: "v", type: w.multiline ? "textarea" : "text", value: w.value || "" }], "OK");
@@ -1232,6 +1249,34 @@ async function chooseStamp() {
   return v.startsWith("m:") ? v.slice(2) : v;
 }
 
+/** The stamp as a picture (red frame, bold letters), w x h points; `turn` = rotation of the page it goes on. */
+async function stampPicture(text, w, h, turn = 0) {
+  const k = 5, c = document.createElement("canvas"), g = c.getContext("2d");
+  const side = turn === 90 || turn === 270;
+  c.width = (side ? h : w) * k; c.height = (side ? w : h) * k;
+  g.scale(k, k);
+  g.translate(c.width / k / 2, c.height / k / 2);
+  g.rotate(-turn * Math.PI / 180);
+  g.strokeStyle = g.fillStyle = "#e60000";
+  g.lineWidth = 1.8;
+  g.strokeRect(-w / 2 + 1.5, -h / 2 + 1.5, w - 3, h - 3);
+  if (STAMPS.includes(text)) text = text.toLocaleUpperCase(LANG);
+  const face = (size) => { g.font = `bold ${size}px "Times New Roman", Tinos, serif`; };
+  const wide = (lines) => { face(10); return Math.max(...lines.map(l => g.measureText(l).width)) / 10; };
+  // one line, or two when that makes the letters bigger
+  let lines = [text], size = Math.min(24, (w - 14) / wide(lines));
+  const words = text.split(/\s+/);
+  for (let i = 1; i < words.length; i++) {
+    const two = [words.slice(0, i).join(" "), words.slice(i).join(" ")], s = Math.min(15, (w - 14) / wide(two));
+    if (s > size) { lines = two; size = s; }
+  }
+  face(size);
+  g.textAlign = "center"; g.textBaseline = "alphabetic";
+  lines.forEach((l, i) => g.fillText(l, 0, size * (0.34 + (i - (lines.length - 1) / 2) * 1.05)));
+  const blob = await new Promise(r => c.toBlob(r, "image/png"));
+  return new Uint8Array(await blob.arrayBuffer());
+}
+
 async function imageInfo(bytes, mime) {
   const bmp = await createImageBitmap(new Blob([bytes], { type: mime || "image/jpeg" }));
   const r = { w: bmp.width, h: bmp.height };
@@ -1255,7 +1300,7 @@ async function chooseSignature(kind) {
   const key = kind === "initials" ? "initials" : "signatures";
   const saved = storeGet(key, []);
   if (saved.length) {
-    const items = saved.map((s, k) => ({ value: "s" + k, label: kind === "initials" ? T("Initials {0}{1}", k, 1) : T("Signature {0}{1}", k, 1),
+    const items = saved.map((s, k) => ({ value: "s" + k, label: kind === "initials" ? T("Initials {0}", k + 1) : T("Signature {0}", k + 1),
       html: `<img src="${s.url}" style="height:38px;max-width:140px;background:#fff;border-radius:6px;padding:2px">` }));
     items.push({ value: "new", label: T("New {0}", (kind === "initials" ? "initials" : "signature")), icon: "plus" });
     items.push({ value: "manage", label: T("Delete saved"), icon: "trash" });
@@ -1399,26 +1444,37 @@ async function deletePages(pages) {
 }
 async function insertFileTool(at) {
   const files = await pickFiles("application/pdf,image/*", true);
-  if (!files.length) return;
+  if (await insertFiles(files, at)) toast(T("Pages added."));
+}
+/** Puts the pages of these files at page `at`, in the order given, asking for the password of the protected ones.
+ *  Returns how many files were added. */
+async function insertFiles(files, at) {
+  let added = 0;
   for (const f of files) {
     try {
       let bytes = await readFile(f);
       if (/^image\//.test(f.mime || "")) bytes = await call("imagesToPdf", [{ bytes: await normalizeImage(bytes, f.mime, f.name), name: f.name }], "A4", 0);
-      let pw = null;
-      for (;;) {
-        try {
-          await task(T("Inserting {0}…", f.name), async () => { const inf = await call("insertFile", S.doc.id, at, bytes.slice(), f.name.endsWith(".pdf") ? f.name : "x.pdf", pw); await changed("all", inf); });
-          break;
-        } catch (e) {
-          if (!/NEEDS_PASSWORD/.test(e.message)) throw e;
-          const r = await form(T("Password needed"), [{ name: "pw", label: T("Password"), type: "password" }], "OK", f.name);
-          if (!r) break;
-          pw = r.pw;
-        }
-      }
+      const before = S.doc.pages.length;
+      if (!(await insertWithPassword(at, bytes, f.name))) continue;
+      at += S.doc.pages.length - before;
+      added++;
     } catch (e) { showError(e); } finally { releaseFile(f); }
   }
-  toast(T("Pages added."));
+  return added;
+}
+async function insertWithPassword(at, bytes, name) {
+  let pw = null;
+  for (;;) {
+    busy(T("Inserting {0}…", name));
+    try {
+      const inf = await call("insertFile", S.doc.id, at, bytes.slice(), name.endsWith(".pdf") ? name : "x.pdf", pw);
+      await changed("all", inf);
+      return true;
+    } catch (e) { if (!/NEEDS_PASSWORD/.test(e.message)) throw e; } finally { idle(); }
+    const r = await form(T("Password needed"), [{ name: "pw", label: T("Password"), type: "password" }], "OK", pw === null ? T("“{0}” is protected.", name) : T("Wrong password, try again."));
+    if (!r) return false;
+    pw = r.pw;
+  }
 }
 async function extractTool(pages) {
   pages = pages || await askPages(T("Extract pages"));
@@ -1605,6 +1661,7 @@ async function ocrTool() {
     }
     return count;
   }, { cancellable: true, progress: true });
+  await C.stopOcr();   // the OCR engine holds a lot of memory
   if (done === undefined) return;
   await changed("all");
   if (done) toast(T("Text recognized on {0} page(s). Save to keep it.", done));
@@ -1656,7 +1713,7 @@ async function convertTool(kind) {
 async function protectTool() {
   const d = S.doc;
   const r = await form(T("Protect with a password"), [
-    { name: "pw", label: T("Password"), type: "password", required: true },
+    { name: "pw", label: T("Password"), type: "password", required: true, validate: (v) => v.includes(",") ? T("A password can't contain a comma.") : null },
     { name: "pw2", label: T("Repeat"), type: "password", validate: (v, all) => v !== all.pw ? T("The passwords are different.") : null },
     { name: "print", type: "check", text: T("Allow printing"), value: true },
     { name: "copy", type: "check", text: T("Allow copying text"), value: true },
@@ -1683,14 +1740,14 @@ async function propertiesTool() {
   const m = await call("metadata", d.id);
   const size = (await call("save", d.id, {})).length;
   const r = await form(T("Properties"), [
-    { name: "info", type: "info", html: `${esc(d.name)}<br>${d.pages.length} page(s) · ${fmtSize(size)} · ${esc(m.format)} · Encryption: ${esc(m.encryption)}<br>
-      Page size: ${Math.round(d.pages[0].w / 72 * 25.4)} × ${Math.round(d.pages[0].h / 72 * 25.4)} mm${m.Producer ? "<br>Made with: " + esc(m.Producer) : ""}` },
+    { name: "info", type: "info", html: `<span translate="no">${esc(d.name)}</span><br>${d.pages.length} page(s) · ${fmtSize(size)} · ${esc(m.format)} · Encryption: ${esc(m.encryption)}<br>
+      Page size: ${Math.round(d.pages[0].w / 72 * 25.4)} × ${Math.round(d.pages[0].h / 72 * 25.4)} mm${m.Producer ? `<br>Made with: <span translate="no">${esc(m.Producer)}</span>` : ""}` },
     { name: "Title", label: T("Title"), value: m.Title }, { name: "Author", label: T("Author"), value: m.Author },
     { name: "Subject", label: T("Subject"), value: m.Subject }, { name: "Keywords", label: T("Keywords"), value: m.Keywords },
   ], T("Save"), "");
   if (!r) return;
   const meta = {};
-  for (const k of [T("Title"), T("Author"), T("Subject"), T("Keywords")]) if ((r[k] || "") !== (m[k] || "")) meta[k] = r[k] || "";
+  for (const k of ["Title", "Author", "Subject", "Keywords"]) if ((r[k] || "") !== (m[k] || "")) meta[k] = r[k] || "";
   if (Object.keys(meta).length) await apply(T("Saving…"), "setMetadata", [meta], []);
 }
 
@@ -1704,7 +1761,7 @@ async function fileListSheet(title, files, extra = []) {
   card => {
     const box = card.querySelector(".filelist");
     const draw = () => {
-      box.innerHTML = list.map((f, k) => `<div class="f">${icon(/^image/.test(f.mime || "") ? "image" : "pdf")}<span>${esc(f.name)}</span>
+      box.innerHTML = list.map((f, k) => `<div class="f">${icon(/^image/.test(f.mime || "") ? "image" : "pdf")}<span translate="no">${esc(f.name)}</span>
         <button class="icon-btn" data-up="${k}">${icon("up")}</button><button class="icon-btn" data-down="${k}">${icon("down")}</button><button class="icon-btn" data-del="${k}">${icon("close")}</button></div>`).join("");
     };
     draw();
@@ -1764,13 +1821,16 @@ async function mergeWithPasswords(items) {
   for (;;) {
     try { return await call("merge", items.map(i => ({ ...i, bytes: i.bytes.slice() }))); }
     catch (e) {
-      const m = /NEEDS_PASSWORD:(.*)/.exec(e.message);
+      const m = /NEEDS_PASSWORD:(\d+)/.exec(e.message);
       if (!m) throw e;
       idle();
-      const r = await form(T("Password needed"), [{ name: "pw", label: T("Password"), type: "password" }], "OK", m[1]);
-      if (!r) throw new Error(T("Merge stopped: “{0}” is protected.", m[1]));
+      const item = items[+m[1]];
+      // files with the same name are told apart by their place in the list
+      const which = items.filter(i => i.name === item.name).length > 1 ? `${item.name} (${+m[1] + 1})` : item.name;
+      const r = await form(T("Password needed"), [{ name: "pw", label: T("Password"), type: "password" }], "OK", which);
+      if (!r) throw new Error(T("Merge stopped: “{0}” is protected.", which));
       busy(T("Merging…"));
-      items.find(i => i.name === m[1]).password = r.pw;
+      item.password = r.pw;
     }
   }
 }
@@ -1818,6 +1878,7 @@ function openSearch() {
   setTimeout(() => $("searchInput").focus(), 50);
 }
 function closeSearch() {
+  searchGen++;   // stops a search still running
   $("searchbar").classList.add("hidden");
   S.search = { needle: "", hits: [], cur: -1 };
   $("searchCount").textContent = "";
@@ -1833,14 +1894,14 @@ async function runSearch() {
   const needle = $("searchInput").value.trim();
   if (!needle || !S.doc) return;
   $("searchInput").blur();
-  const my = ++searchGen;
+  const my = ++searchGen, doc = S.doc;
   S.search = { needle, hits: [], cur: -1 };
   const n = S.doc.pages.length;
   const start = currentPage();
   for (let k = 0; k < n; k++) {
-    if (my !== searchGen || !S.doc) return;
     const i = k;
-    const rs = await call("search", S.doc.id, i, needle);
+    const rs = await call("search", doc.id, i, needle);
+    if (my !== searchGen || S.doc !== doc) return;   // search bar closed, or another document is shown
     for (const r of rs) S.search.hits.push({ i, r });
     $("searchCount").textContent = `${S.search.hits.length}${k < n - 1 ? "…" : ""}`;
     if (S.search.cur < 0 && S.search.hits.length && S.search.hits[S.search.hits.length - 1].i >= start) {
@@ -1881,7 +1942,7 @@ function toggleNight() {
 async function showToc() {
   const toc = S.doc.toc || [];
   if (!toc.length) { toast(T("This PDF has no table of contents.")); return; }
-  const v = await choose(T("Contents"), toc.map((t, k) => ({ value: k, label: " ".repeat((t.level - 1) * 3) + t.title, sub: t.page >= 0 ? T("Page {0}{1}", t.page, 1) : "" })));
+  const v = await choose(T("Contents"), toc.map((t, k) => ({ value: k, label: " ".repeat((t.level - 1) * 3) + t.title, sub: t.page >= 0 ? T("Page {0}", t.page + 1) : "" })));
   if (v != null && toc[v].page >= 0) goToPage(toc[v].page);
 }
 async function askGoTo() {
@@ -1899,7 +1960,7 @@ async function openReadingMode() {
       const ls = await call("lines", d.id, i);
       const paras = C.paragraphs(ls);
       const body = paras.length ? paras.map(p => p.size).sort((a, b) => a - b)[paras.length >> 1] : 11;
-      parts.push(`<div class="pg">Page ${i + 1}</div>` + (paras.length ? paras.map(p => p.size > body * 1.3 ? `<h2>${esc(p.text)}</h2>` : `<p>${esc(p.text)}</p>`).join("") : `<p class="muted">(no text on this page – try OCR)</p>`));
+      parts.push(`<div class="pg">${T("Page {0}", i + 1)}</div>` + (paras.length ? paras.map(p => p.size > body * 1.3 ? `<h2>${esc(p.text)}</h2>` : `<p>${esc(p.text)}</p>`).join("") : `<p class="muted">${T("(no text on this page – try OCR)")}</p>`));
     }
     return parts.join("");
   }, { cancellable: true, progress: true });
@@ -1982,7 +2043,7 @@ function drawReadbar() {
   b.classList.remove("hidden");
   b.innerHTML = `<button class="icon-btn" data-a="pp">${icon(R.paused ? "play" : "pause")}</button>
     <button class="icon-btn" data-a="prev">${icon("left")}</button><button class="icon-btn" data-a="next">${icon("right")}</button>
-    <span>${R.single ? T("Selection") : T("Page {0}{1}", R.page, 1)}</span>
+    <span>${R.single ? T("Selection") : T("Page {0}", R.page + 1)}</span>
     <button class="text-btn" data-a="lang">${R.lang.toUpperCase()}</button>
     <input type="range" min="0.5" max="2" step="0.1" value="${R.rate}" title="Speed">
     <button class="icon-btn" data-a="stop">${icon("close")}</button>`;
@@ -2134,7 +2195,10 @@ if (D) D.onCloseRequest(async () => {
     if (!(await confirmLeave())) return;
   }
   rememberPage();
-  await recovery.clear();
+  // only the copies of these tabs: the ones of an earlier crash that were not opened yet are offered again next time
+  const keys = TABS.map(t => t.key);
+  TABS = [];
+  for (const k of keys) await recovery.drop(k);
   D.closeNow();
 });
 
@@ -2163,7 +2227,7 @@ GPE.back = () => {
 function stashTab() {
   const t = S.doc && tabOf(S.doc);
   if (!t) return;
-  Object.assign(t, { dirty: S.dirty, zoom: S.zoom, page: currentPage(), night: S.night, spread: S.spread, mode: S.mode });
+  Object.assign(t, { dirty: S.dirty, zoom: S.zoom, page: curScreen() === "viewer" ? currentPage() : t.page, night: S.night, spread: S.spread, mode: S.mode });
   rememberPage();
 }
 async function switchTab(t, noStash = false) {
@@ -2193,7 +2257,7 @@ function drawTabs() {
   bar.classList.toggle("hidden", !on);
   if (!on) return;
   bar.innerHTML = TABS.map((t, k) => `<div class="tab ${t.doc === S.doc ? "on" : ""}" data-k="${k}" title="${esc(t.doc.file && t.doc.file.path || t.doc.name)}">
-    ${icon("pdf")}<span class="tn">${esc(t.doc.name)}</span>${(t.doc === S.doc ? S.dirty : t.dirty) ? '<i class="tdot"></i>' : ""}
+    ${icon("pdf")}<span class="tn" translate="no">${esc(t.doc.name)}</span>${(t.doc === S.doc ? S.dirty : t.dirty) ? '<i class="tdot"></i>' : ""}
     <button class="tx" data-close="${k}" aria-label="Close" title="Close (Ctrl+W)">${icon("close")}</button></div>`).join("")
     + `<button class="tab-add" id="tabAdd" title="Open another PDF (Ctrl+T)">${icon("plus")}</button>`;
   requestAnimationFrame(() => { const cur = bar.querySelector(".tab.on"); if (cur) cur.scrollIntoView({ block: "nearest", inline: "nearest" }); });
@@ -2231,6 +2295,7 @@ async function copyPagesTo(pages, t) {
     const inf = await call("insertFile", t.doc.id, t.doc.pages.length, bytes, "pages.pdf");
     Object.assign(t.doc, inf);
     t.dirty = true;
+    t.doc.edits = (t.doc.edits || 0) + 1;
     return true;
   });
   if (ok) { drawTabs(); toast((pages.length === 1 ? T("1 page copied to the end of “{0}”.", t.doc.name) : T("{0} pages copied to the end of “{1}”.", pages.length, t.doc.name))); }
@@ -2251,10 +2316,7 @@ async function dropFiles(files) {
   if (v === "open") { if (P.tabs) { for (const f of pdfs) await openFile(f); } else await openFile(pdfs[0]); }
   else if (v === "merge") await mergeFlow(pdfs);
   else if (v === "add") {
-    await task(T("Adding…"), async () => {
-      for (const f of pdfs) { const b = await readFile(f); const inf = await call("insertFile", S.doc.id, S.doc.pages.length, b, f.name); await changed("all", inf); releaseFile(f); }
-    });
-    toast(T("Added at the end."));
+    if (await insertFiles(pdfs, S.doc.pages.length)) toast(T("Added at the end."));
   } else pdfs.forEach(releaseFile);
 }
 
@@ -2282,7 +2344,7 @@ function drawSide() {
   if (!sideOpen || !S.doc) return;
   const toc = S.doc.toc || [];
   $("sideList").innerHTML = toc.length ? toc.map((b, k) => `<div class="bm" data-k="${k}" style="--lv:${Math.min(5, b.level - 1)}">
-      <button class="bm-go" data-go="${k}"><span class="bt">${esc(b.title)}</span><small>${b.page >= 0 ? b.page + 1 : ""}</small></button>
+      <button class="bm-go" data-go="${k}"><span class="bt" translate="no">${esc(b.title)}</span><small>${b.page >= 0 ? b.page + 1 : ""}</small></button>
       <button class="icon-btn bm-more" data-more="${k}" aria-label="More">${icon("more")}</button></div>`).join("")
     : `<p class="muted small side-empty">No bookmarks yet. Go to a page and press <b>Add</b> to mark it.</p>`;
   markSideCurrent();
@@ -2361,10 +2423,9 @@ const recovery = (() => {
   }));
   const tx = async (mode, fn) => { const d = await db(); return new Promise((res, rej) => { const t = d.transaction("docs", mode); const st = t.objectStore("docs"); const out = fn(st); t.oncomplete = () => res(out && out.result); t.onerror = () => rej(t.error); }); };
   return {
-    put: (rec) => tx("readwrite", st => st.put(rec)).catch(() => {}),
+    put: (rec) => tx("readwrite", st => st.put(rec)).then(() => true, () => false),
     drop: (key) => tx("readwrite", st => st.delete(key)).catch(() => {}),
     list: () => tx("readonly", st => st.getAll()).catch(() => []),
-    clear: () => tx("readwrite", st => st.clear()).catch(() => {}),
   };
 })();
 let autosaving = false;
@@ -2374,33 +2435,37 @@ async function autosaveNow() {
   try {
     stashTab();
     for (const t of TABS) {
-      if (!t.dirty) continue;
-      const bytes = await call("save", t.doc.id, {});
-      await recovery.put({ key: t.key, name: t.doc.name, path: t.doc.file && t.doc.file.path || "", at: Date.now(), bytes });
+      const edits = t.doc.edits || 0;
+      if (!t.dirty || t.kept === edits) continue;    // nothing new since the last copy
+      const bytes = await call("save", t.doc.id, { pack: false });   // packing is slow on big files
+      if (!TABS.includes(t) || !t.dirty) continue;   // closed or saved in the meantime
+      if (await recovery.put({ key: t.key, name: t.doc.name, path: t.doc.file && t.doc.file.path || "", at: Date.now(), bytes })) t.kept = edits;
     }
   } catch (_) { /* never in the way */ }
   autosaving = false;
 }
-setInterval(autosaveNow, 30000);
 let lastAuto = Date.now();
-setInterval(() => { if (Date.now() - lastAuto >= (P.autosaveMin || 2) * 60000) { lastAuto = Date.now(); autosaveNow(); } }, 15000);
+setInterval(() => { if (!busyState.on && Date.now() - lastAuto >= (P.autosaveMin || 2) * 60000) { lastAuto = Date.now(); autosaveNow(); } }, 15000);
+// the phone may close an app that is in the background: keep a copy when leaving it
+document.addEventListener("visibilitychange", () => { if (document.hidden) autosaveNow(); });
 async function offerRecovery() {
-  const list = (await recovery.list()) || [];
+  const list = ((await recovery.list()) || []).filter(r => !TABS.some(t => t.key === r.key));
   if (!list.length) return;
   const when = (t) => new Date(t).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   const v = await choose(T("Recover unsaved work?"), [
-    ...list.map((r, k) => ({ value: "o" + k, label: r.name, sub: T("Changes kept {0}", when(r.at)), icon: "restore" })),
+    ...list.map((r, k) => ({ value: "o" + k, label: r.name, rawLabel: true, sub: T("Changes kept {0}", when(r.at)), icon: "restore" })),
     { value: "drop", label: T("Throw them away"), icon: "trash" },
   ], T("PdfEditor closed before these changes were saved."));
   if (!v) return;
-  if (v === "drop") { await recovery.clear(); toast(T("Removed.")); return; }
+  if (v === "drop") { for (const r of list) await recovery.drop(r.key); toast(T("Removed.")); return; }
   const r = list[+v.slice(1)];
   const file = D && r.path ? { name: r.name, path: r.path, token: r.path, canSave: true } : null;
   if (await openBytes(new Uint8Array(r.bytes), r.name, file)) {
     S.dirty = true; markDirty();
+    const t = tabOf(S.doc); if (t) { t.dirty = true; await recovery.put({ ...r, key: t.key }); }
     await recovery.drop(r.key);
-    const t = tabOf(S.doc); if (t) { t.dirty = true; recovery.put({ ...r, key: t.key }); }
     toast(T("Recovered. Save it to keep the changes."));
+    if (P.tabs) offerRecovery();                     // more files left? without tabs they are offered at the next start
   }
 }
 
@@ -2454,18 +2519,22 @@ async function printTool() {
   P.printPerSheet = per; savePrefs();
   const d = S.doc;
   if (D && D.printImages) {
-    const imgs = await task(T("Preparing the pages…"), async () => {
-      const out = [];
+    // a few pages at a time go to the program, which puts them on disk: they don't pile up in memory
+    const ready = await task(T("Preparing the pages…"), async () => {
+      let group = [];
       for (const [k, i] of list.entries()) {
         checkCancel(); progress(k / list.length);
         const p = d.pages[i];
         // about 200 dpi for one page per sheet, less when they get smaller
         const dpi = per === 1 ? 200 : per <= 4 ? 150 : 120;
-        out.push({ png: await call("renderPNG", d.id, i, dpi / 72), w: p.w, h: p.h });
+        group.push({ png: await call("renderPNG", d.id, i, dpi / 72), w: p.w, h: p.h });
+        if (group.length === 4 || k === list.length - 1) { await D.printImages(group, per, d.name, true); group = []; }
       }
-      return out;
+      return true;
     }, { cancellable: true, progress: true });
-    if (imgs) { const ok = await D.printImages(imgs, per, d.name); if (!ok) toast(T("Printing didn't start.")); }
+    if (!ready) { D.printImages(null); return; }        // stopped: throw away what was sent
+    const ok = await D.printImages([], per, d.name);    // all there: print
+    if (!ok) toast(T("Printing didn't start."));
     return;
   }
   // phone: a PDF with the chosen pages (and layout), to send to the printer app
@@ -2484,7 +2553,7 @@ async function compareTool() {
   if (!S.doc) return;
   const others = TABS.filter(t => t.doc !== S.doc);
   const v = await choose(T("Compare “{0}” with…", S.doc.name), [
-    ...others.map((t, k) => ({ value: "t" + k, label: t.doc.name, sub: T("Open in a tab"), icon: "pdf" })),
+    ...others.map((t, k) => ({ value: "t" + k, label: t.doc.name, rawLabel: true, sub: T("Open in a tab"), icon: "pdf" })),
     { value: "file", label: T("Another file…"), icon: "open" },
   ], T("Words that were added are marked green, removed ones red."));
   if (!v) return;

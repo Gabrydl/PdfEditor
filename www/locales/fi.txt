@@ -214,7 +214,7 @@
 214|Valitse Windowsin asetuksissa PdfEditor .pdf-tiedostoille.
 215|Sivut-näkymässä, ja välilehdelle kopioidaksesi ne
 216|Nimikirjaimet
-217|Nimikirjaimet {0}{1}
+217|Nimikirjaimet {0}
 218|Lisää tiedosto
 219|Lisää sivu
 220|Lisää sivuja
@@ -350,7 +350,6 @@
 350|Sivu {0}\n{1}
 351|Sivu {0}/{1}
 352|Sivu {0}/{1} ·
-353|Sivu {0}{1}
 354|Sivut
 355|Sivut lisätty.
 356|Sivut-näkymä (järjestä)
@@ -446,7 +445,7 @@
 447|Arkit
 448|Näytä pikkukuva Viimeisimmissä
 449|Allekirjoitus
-450|Allekirjoitus {0}{1}
+450|Allekirjoitus {0}
 451|Allekirjoitetaan…
 452|Koko
 453|Dia
@@ -592,3 +591,10 @@
 593|· {0} poistettu
 594|”Avaa PdfEditorilla” hiiren oikean painikkeen valikossa
 595|”{0}” on suojattu.
+596|Tämä PDF on allekirjoitettu digitaalisesti
+597|Muutosten tallentaminen mitätöi digitaalisen allekirjoituksen.
+598|Tallenna kopio
+599|Allekirjoitettu alkuperäinen säilyy ennallaan.
+600|Tallenna silti
+601|Muut ohjelmat ilmoittavat, ettei allekirjoitus ole kelvollinen.
+602|Salasanassa ei voi olla pilkkua.

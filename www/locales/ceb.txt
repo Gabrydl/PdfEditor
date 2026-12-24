@@ -214,7 +214,7 @@
 214|Sa Windows Settings, pilia ang PdfEditor para sa mga .pdf nga file.
 215|Sa view nga Panid, ug sa usa ka tab aron kopyahon kini
 216|Initials
-217|Initials {0}{1}
+217|Initials {0}
 218|Isal-ot og file
 219|Isal-ot og panid
 220|Isal-ot og mga panid
@@ -350,7 +350,6 @@
 350|Panid {0}\n{1}
 351|Panid {0} sa {1}
 352|Panid {0} sa {1} ·
-353|Panid {0}{1}
 354|Mga panid
 355|Nadugang ang mga panid.
 356|View nga Panid (han-ay)
@@ -446,7 +445,7 @@
 447|Mga sheet
 448|Ipakita ang gamay nga hulagway sa Bag-o lang
 449|Pirma
-450|Pirma {0}{1}
+450|Pirma {0}
 451|Nagpirma…
 452|Gidak-on
 453|Slide
@@ -592,3 +591,10 @@
 593|· {0} ang gikuha
 594|“Ablihi gamit ang PdfEditor” sa right-click menu
 595|Protektado ang “{0}”.
+596|Kini nga PDF adunay digital signature
+597|Madaot ang digital signature kon i-save ang mga kausaban.
+598|Pag-save og kopya
+599|Magpabilin ang gipirmahan nga orihinal.
+600|I-save gihapon
+601|Moingon ang ubang program nga dili balido ang pirma.
+602|Ang password dili mahimong adunay koma.

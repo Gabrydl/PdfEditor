@@ -142,7 +142,7 @@ export async function toExcel(id, pages, oneSheet = false) {
     if (oneSheet) { if (all.length && aoa.length) all.push([]); all = all.concat(aoa); continue; }
     const ws = X.utils.aoa_to_sheet(aoa.length ? aoa : [[""]]);
     ws["!cols"] = widths(aoa);
-    X.utils.book_append_sheet(wb, ws, T("Page {0}{1}", i, 1));
+    X.utils.book_append_sheet(wb, ws, T("Page {0}", i + 1));
   }
   if (oneSheet) { const ws = X.utils.aoa_to_sheet(all.length ? all : [[""]]); ws["!cols"] = widths(all); X.utils.book_append_sheet(wb, ws, "PDF"); }
   return new Uint8Array(X.write(wb, { type: "array", bookType: "xlsx" }));

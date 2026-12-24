@@ -214,7 +214,7 @@
 214|Nas Definições do Windows, escolha o PdfEditor para ficheiros .pdf.
 215|Na vista Páginas, e sobre um separador para copiá-las
 216|Iniciais
-217|Iniciais {0}{1}
+217|Iniciais {0}
 218|Inserir ficheiro
 219|Inserir página
 220|Inserir páginas
@@ -350,7 +350,6 @@
 350|Página {0}\n{1}
 351|Página {0} de {1}
 352|Página {0} de {1} ·
-353|Página {0}{1}
 354|Páginas
 355|Páginas adicionadas.
 356|Vista Páginas (organizar)
@@ -446,7 +445,7 @@
 447|Folhas
 448|Mostrar uma miniatura em Recentes
 449|Assinatura
-450|Assinatura {0}{1}
+450|Assinatura {0}
 451|A assinar…
 452|Tamanho
 453|Slide
@@ -592,3 +591,10 @@
 593|· {0} removidas
 594|“Abrir com o PdfEditor” no menu do botão direito
 595|“{0}” está protegido.
+596|Este PDF está assinado digitalmente
+597|Guardar as alterações invalida a assinatura digital.
+598|Guardar uma cópia
+599|O original assinado fica como está.
+600|Guardar mesmo assim
+601|Outros programas dirão que a assinatura não é válida.
+602|A palavra-passe não pode conter uma vírgula.

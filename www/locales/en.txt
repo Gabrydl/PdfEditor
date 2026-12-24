@@ -214,7 +214,7 @@
 214|In Windows Settings, choose PdfEditor for .pdf files.
 215|In the Pages view, and onto a tab to copy them
 216|Initials
-217|Initials {0}{1}
+217|Initials {0}
 218|Insert file
 219|Insert page
 220|Insert pages
@@ -350,7 +350,6 @@
 350|Page {0}\n{1}
 351|Page {0} of {1}
 352|Page {0} of {1} ·
-353|Page {0}{1}
 354|Pages
 355|Pages added.
 356|Pages view (organize)
@@ -446,7 +445,7 @@
 447|Sheets
 448|Show a small picture in Recent
 449|Signature
-450|Signature {0}{1}
+450|Signature {0}
 451|Signing…
 452|Size
 453|Slide
@@ -592,3 +591,10 @@
 593|· {0} removed
 594|“Open with PdfEditor” in the right-click menu
 595|“{0}” is protected.
+596|This PDF is digitally signed
+597|Saving your changes breaks the digital signature.
+598|Save a copy
+599|The signed original stays as it is.
+600|Save anyway
+601|Other programs will say that the signature is not valid.
+602|A password can't contain a comma.

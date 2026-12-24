@@ -66,7 +66,7 @@
 <section id="viewer" class="screen">
   <header class="bar" id="topbar">
     <button class="icon-btn" id="backBtn" aria-label="Back" title="Close document"></button>
-    <div class="title" id="docTitle">Document</div>
+    <div class="title" id="docTitle" translate="no">Document</div>
     <span class="bar-gap" id="barGap"></span>
     <button class="icon-btn" id="undoBtn" aria-label="Undo" title="Undo"></button>
     <button class="icon-btn" id="redoBtn" aria-label="Redo" title="Redo"></button>
@@ -121,14 +121,14 @@
     <button class="text-btn" id="readSmaller">A−</button>
     <button class="text-btn" id="readBigger">A+</button>
   </header>
-  <article id="readText"></article>
+  <article id="readText" translate="no"></article>
 </section>
 
 <!-- ============================== COMPARE -->
 <section id="compare" class="screen">
   <header class="bar">
     <button class="icon-btn" id="cmpBack" aria-label="Back"></button>
-    <div class="title" id="cmpTitle">Compare</div>
+    <div class="title" id="cmpTitle" translate="no">Compare</div>
     <span class="bar-gap"></span>
     <button class="text-btn" id="cmpNextChange">Next difference</button>
     <button class="icon-btn" id="cmpPrev" aria-label="Previous page"></button>
@@ -136,8 +136,8 @@
   </header>
   <p class="cmp-info muted small" id="cmpInfo"></p>
   <div class="cmp-wrap">
-    <div class="cmp-col"><div class="cmp-label" id="cmpLabelA"></div><div class="cmp-side" id="cmpA"></div></div>
-    <div class="cmp-col"><div class="cmp-label" id="cmpLabelB"></div><div class="cmp-side" id="cmpB"></div></div>
+    <div class="cmp-col"><div class="cmp-label" id="cmpLabelA" translate="no"></div><div class="cmp-side" id="cmpA"></div></div>
+    <div class="cmp-col"><div class="cmp-label" id="cmpLabelB" translate="no"></div><div class="cmp-side" id="cmpB"></div></div>
   </div>
 </section>
 
@@ -148,7 +148,6 @@
 <div id="readbar" class="readbar hidden"></div>
 <div id="dropveil" class="dropveil"><div><b>Drop to open</b><span>PDF, pictures or Office files</span></div></div>
 
-<script src="lib/tesseract/tesseract.min.js" defer></script>
 <script type="module" src="app.js"></script>
 </body>
 </html>

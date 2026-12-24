@@ -3,7 +3,6 @@ const { app, BrowserWindow, protocol, dialog, shell, ipcMain, nativeTheme, Menu 
 const { execFile } = require("child_process");
 const path = require("path");
 const fs = require("fs");
-const os = require("os");
 
 const WWW = path.join(__dirname, "www");
 const OPENABLE = ["pdf", "jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "docx", "xlsx", "pptx", "txt", "csv", "html", "md"];
@@ -54,13 +53,27 @@ function sendFiles(files) {
   if (win && rendererReady) win.webContents.send("open-files", files); else pendingFiles.push(...files);
 }
 
+// files made on the way (pages to print, "Open now" copies, downloaded updates) stay with the settings and are
+// removed at the next start. Opened copies are kept for a day: one may still be in use in another program.
+const tempDir = () => path.join(app.getPath("userData"), "temp");
+function emptyTemp() {
+  let names = [];
+  try { names = fs.readdirSync(tempDir()); } catch (_) { return; }
+  for (const n of names) {
+    const f = path.join(tempDir(), n);
+    try {
+      if (/^print-\d+$|-Setup-[\d.]+\.exe(\.part)?$/.test(n) || Date.now() - fs.statSync(f).mtimeMs > 86400000) fs.rmSync(f, { recursive: true, force: true });
+    } catch (_) { /* still in use */ }
+  }
+}
+
 // window size and place are remembered
 const stateFile = () => path.join(app.getPath("userData"), "window.json");
 function loadState() { try { return JSON.parse(fs.readFileSync(stateFile(), "utf8")); } catch (_) { return {}; } }
 function saveState() {
   if (!win) return;
   try {
-    const st = { max: win.isMaximized(), ...(win.isMaximized() || win.isMinimized() ? (loadState().bounds ? { bounds: loadState().bounds } : {}) : { bounds: win.getBounds() }), theme: currentTheme };
+    const st = { ...loadState(), max: win.isMaximized(), ...(win.isMaximized() || win.isMinimized() ? {} : { bounds: win.getBounds() }), theme: currentTheme };
     fs.writeFileSync(stateFile(), JSON.stringify(st));
   } catch (_) { /* */ }
 }
@@ -103,6 +116,7 @@ else {
   });
   app.whenReady().then(() => {
     Menu.setApplicationMenu(null);
+    emptyTemp();
     protocol.handle("app", async (req) => {
       try {
         const u = new URL(req.url);
@@ -128,14 +142,16 @@ ipcMain.handle("pick", async (_e, opts) => {
 });
 ipcMain.handle("read", async (_e, p) => { try { return await fs.promises.readFile(p); } catch (_) { return null; } });
 ipcMain.handle("exists", async (_e, p) => { try { return fs.statSync(p).isFile(); } catch (_) { return false; } });
-ipcMain.handle("write", async (_e, p, bytes) => {
+// write next to the target first, then swap: a crash or a full disk never leaves half a file
+async function writeSafely(p, bytes) {
+  const tmp = p + ".saving";
   try {
-    // write next to the target first, then swap: a crash never leaves half a file
-    const tmp = p + ".saving";
     await fs.promises.writeFile(tmp, Buffer.from(bytes));
     await fs.promises.rename(tmp, p);
-    return true;
-  } catch (_) { try { await fs.promises.unlink(p + ".saving"); } catch (_e2) { /* */ } return false; }
+  } catch (err) { try { await fs.promises.unlink(tmp); } catch (_) { /* */ } throw err; }
+}
+ipcMain.handle("write", async (_e, p, bytes) => {
+  try { await writeSafely(p, bytes); return true; } catch (_) { return false; }
 });
 ipcMain.handle("save-as", async (_e, bytes, name) => {
   const ext = path.extname(name).slice(1).toLowerCase() || "pdf";
@@ -144,13 +160,13 @@ ipcMain.handle("save-as", async (_e, bytes, name) => {
     filters: [{ name: ext.toUpperCase(), extensions: [ext] }, { name: T("All files"), extensions: ["*"] }] });
   if (r.canceled || !r.filePath) return { ok: false };
   try {
-    await fs.promises.writeFile(r.filePath, Buffer.from(bytes));
+    await writeSafely(r.filePath, bytes);
     try { fs.writeFileSync(stateFile(), JSON.stringify({ ...loadState(), saveDir: path.dirname(r.filePath) })); } catch (_) { /* */ }
     return { ok: true, name: path.basename(r.filePath), path: r.filePath };
   } catch (err) { dialog.showErrorBox(T("Could not save"), String(err.message || err)); return { ok: false }; }
 });
 ipcMain.handle("open-temp", async (_e, bytes, name) => {
-  const dir = path.join(os.tmpdir(), "PdfEditor");
+  const dir = tempDir();
   await fs.promises.mkdir(dir, { recursive: true });
   const file = path.join(dir, String(name || "file").replace(/[\\/:*?"<>|]/g, "_"));
   await fs.promises.writeFile(file, Buffer.from(bytes));
@@ -173,11 +189,23 @@ ipcMain.on("log", (_e, level, msg) => L.log(level === "error" ? "error" : "info"
 ipcMain.on("open-log", () => { const f = L.logFile(); if (f && fs.existsSync(f)) shell.openPath(f); });
 
 // ------------------------------------------------------------------ print: chosen pages, 1 to 9 per sheet, through the Windows print window
-ipcMain.handle("print-images", async (_e, imgs, per, title) => {
-  const dir = path.join(os.tmpdir(), "PdfEditor-print-" + Date.now());
-  await fs.promises.mkdir(dir, { recursive: true });
-  const files = [];
-  for (const [k, im] of imgs.entries()) { const f = path.join(dir, `p${k}.png`); await fs.promises.writeFile(f, Buffer.from(im.png)); files.push({ f: "p" + k + ".png", w: im.w, h: im.h }); }
+// The pages arrive a few at a time (more = true) and go straight to disk; the call without "more" prints them.
+let printJob = null;
+ipcMain.handle("print-images", async (_e, imgs, per, title, more) => {
+  if (!imgs) {                                  // stopped half way
+    if (printJob) fs.rm(printJob.dir, { recursive: true, force: true }, () => {});
+    printJob = null;
+    return false;
+  }
+  if (!printJob) {
+    const dir = path.join(tempDir(), "print-" + Date.now());
+    await fs.promises.mkdir(dir, { recursive: true });
+    printJob = { dir, files: [] };
+  }
+  const { dir, files } = printJob;
+  for (const im of imgs) { const n = "p" + files.length + ".png"; await fs.promises.writeFile(path.join(dir, n), Buffer.from(im.png)); files.push({ f: n, w: im.w, h: im.h }); }
+  if (more) return true;
+  printJob = null;
   const grid = { 1: [1, 1], 2: [2, 1], 4: [2, 2], 6: [3, 2], 9: [3, 3] }[per] || [1, 1];
   const [cols, rows] = grid;
   // portrait pages: 2 and 6 per sheet go landscape so they stay big

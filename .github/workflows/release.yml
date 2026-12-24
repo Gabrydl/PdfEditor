@@ -61,7 +61,9 @@ jobs:
         run: |
           TAG="v${{ steps.ver.outputs.v }}"
           FILES=("dist-installer/$APP-Setup.exe")
-          [ -f "android/$APP.apk" ] && FILES+=("android/$APP.apk")
+          # the phone app only when the signed APK in android/ is this same version (android/apk-version.txt), so phones
+          # are never offered an "update" that is really the older APK
+          if [ -f "android/$APP.apk" ] && [ "$(tr -d '[:space:]' < android/apk-version.txt 2>/dev/null)" = "${{ steps.ver.outputs.v }}" ]; then FILES+=("android/$APP.apk"); fi
           if gh release view "$TAG" > /dev/null 2>&1; then gh release delete "$TAG" --cleanup-tag --yes; fi
           gh release create "$TAG" "${FILES[@]}" --title "$APP $TAG" --latest \
             --notes "**$APP-Setup.exe**: Windows installer (no admin needed). **$APP.apk**: phone app. Installed apps update themselves when opened."

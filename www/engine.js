@@ -28,6 +28,7 @@ function rgbToHex(c) {
 function rectFromPoints(a, b) { return [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])]; }
 function op(d, name, fn) {
   d.doc.beginOperation(name);
+  d.inOp = (d.inOp || 0) + 1;
   try {
     const r = fn();
     d.doc.endOperation();
@@ -36,7 +37,7 @@ function op(d, name, fn) {
   } catch (e) {
     try { d.doc.abandonOperation(); } catch (_) { /* ignore */ }
     throw e;
-  }
+  } finally { d.inOp--; }
 }
 function pageInfo(d) {
   const n = d.doc.countPages();
@@ -50,10 +51,37 @@ function pageInfo(d) {
 }
 function flatOutline(items, level = 1, out = []) {
   for (const it of items || []) {
-    out.push({ level, title: it.title || "", page: typeof it.page === "number" ? it.page : -1 });
+    const page = typeof it.page === "number" ? it.page : -1;
+    out.push({ level, title: it.title || "", page, ...(page < 0 && it.uri ? { uri: it.uri } : {}) });
     if (it.down) flatOutline(it.down, level + 1, out);
   }
   return out;
+}
+/** The bookmarks as a flat list; `obj` is the number of the bookmark inside the PDF, so it can be found again. */
+function outline(doc) {
+  const list = flatOutline(doc.loadOutline()), nums = [], seen = new Set();
+  const walk = (o) => {
+    for (let it = o.get("First"); present(it) && it.isIndirect() && !seen.has(it.asIndirect()); it = it.get("Next")) {
+      seen.add(it.asIndirect()); nums.push(it.asIndirect());
+      walk(it);
+    }
+  };
+  const top = doc.getTrailer().get("Root").get("Outlines");
+  if (present(top)) walk(top);
+  if (nums.length === list.length) list.forEach((b, k) => { b.obj = nums[k]; });
+  return list;
+}
+/** True when the PDF has a filled digital signature: writing the file again makes it invalid. */
+function isSigned(doc) {
+  const seen = new Set();
+  const look = (fields) => listOf(fields).some(f => {
+    if (f.isIndirect()) { if (seen.has(f.asIndirect())) return false; seen.add(f.asIndirect()); }
+    if (!f.isDictionary()) return false;
+    const v = f.get("V");
+    return (present(v) && v.isDictionary() && present(v.get("ByteRange"))) || look(f.get("Kids"));
+  });
+  const form = doc.getTrailer().get("Root").get("AcroForm");
+  return present(form) && look(form.get("Fields"));
 }
 
 // ------------------------------------------------------------------ open / info / save
@@ -74,22 +102,25 @@ export function open(bytes, name = "document.pdf", password = null) {
   const d = { doc, name, password, changed: false };
   try { doc.enableJournal(); } catch (_) { /* no undo for this file */ }
   docs.set(id, d);
-  return { id, ...info(id) };
+  return { id, signed: safe(() => isSigned(doc), false), ...info(id) };
 }
 
 export function info(id) {
   const d = D(id);
   let toc = [];
-  try { toc = flatOutline(d.doc.loadOutline()); } catch (_) { /* none */ }
-  let forms = false;
+  try { toc = outline(d.doc); } catch (_) { /* none */ }
+  // the list of fields is in the document itself; the first pages are only for PDFs that lack it
+  let forms = safe(() => { const f = d.doc.getTrailer().get("Root").get("AcroForm"); return present(f) && listOf(f.get("Fields")).length > 0; }, false);
   const n = d.doc.countPages();
   for (let i = 0; i < Math.min(n, 30) && !forms; i++) {
     try { forms = d.doc.loadPage(i).getWidgets().length > 0; } catch (_) { /* ignore */ }
   }
   return {
-    pages: pageInfo(d), toc, forms, name: d.name,
+    pages: pageInfo(d), toc, forms,
     title: d.doc.getMetaData("info:Title") || "",
-    canUndo: safe(() => d.doc.canUndo(), false), canRedo: safe(() => d.doc.canRedo(), false),
+    // in the middle of an operation MuPDF answers with an error (and too many of those crash it): once it is done
+    // there is something to undo and nothing to redo
+    canUndo: d.inOp ? true : safe(() => d.doc.canUndo(), false), canRedo: d.inOp ? false : safe(() => d.doc.canRedo(), false),
     encrypted: !!d.password, changed: d.changed,
   };
 }
@@ -115,7 +146,7 @@ export function save(id, opts = {}) {
   const d = D(id);
   const o = ["garbage=compact", "compress=yes", "compress-images=yes", "compress-fonts=yes"];
   if (opts.clean) o.push("clean=yes");
-  if (opts.pack) { o[0] = "garbage=deduplicate"; o.push("objstms=yes"); }
+  if (opts.pack ?? d.pack) { o[0] = "garbage=deduplicate"; o.push("objstms=yes"); }
   if (opts.encrypt) {
     o.push("encrypt=aes-256");
     if (opts.userPassword) o.push("user-password=" + opts.userPassword);
@@ -126,27 +157,173 @@ export function save(id, opts = {}) {
   } else if (d.password) {
     o.push("encrypt=keep");
   }
-  if (opts.subsetFonts) safe(() => d.doc.subsetFonts(), null);
-  return d.doc.saveToBuffer(o.join(",")).asUint8Array().slice();
+  // The cleaning renumbers everything inside the document. Done on the open one it lost added text and signatures at
+  // the next save and broke Undo, so it is always done on a copy.
+  const tmp = rawCopy(d);
+  try {
+    if (opts.subsetFonts) safe(() => tmp.subsetFonts(), null);
+    return tmp.saveToBuffer(o.join(",")).asUint8Array().slice();
+  } finally { safe(() => tmp.destroy(), null); }
 }
 
-/** Replace the bookmarks (outline) with a flat list [{title, page, level}] (levels make the tree). */
-export function setOutline(id, list) {
-  const d = D(id);
-  const it = d.doc.outlineIterator();
-  // remove everything
-  let guard = 0;
-  while (it.item() && guard++ < 100000) it.delete();
-  // build again, level by level
-  const uri = (p) => { try { return d.doc.formatLinkURI({ page: Math.max(0, p | 0), type: "Fit" }); } catch (_) { return "#page=" + ((p | 0) + 1); } };
-  let level = 1;
-  for (const b of list) {
-    const want = Math.max(1, Math.min(level + 1, b.level | 0 || 1));
-    while (level > want) { it.up(); it.next(); level--; }
-    if (want > level) { it.prev(); it.down(); level++; }
-    it.insert({ title: String(b.title || "Untitled"), uri: uri(b.page), open: true });
+/** An independent copy of the open document, exactly as it is now. */
+function rawCopy(d) {
+  const tmp = mupdf.Document.openDocument(d.doc.saveToBuffer("").asUint8Array().slice(), "application/pdf").asPDF();
+  if (d.password) tmp.authenticatePassword(d.password);
+  return tmp;
+}
+
+const present = (o) => !!o && !o.isNull();
+const listOf = (o) => { const a = []; if (present(o) && o.isArray()) o.forEach(v => a.push(v)); return a; };
+const annotsOf = (page) => listOf(page.get("Annots")).filter(a => present(a) && a.isDictionary());
+const isWidget = (a) => present(a.get("Subtype")) && a.get("Subtype").asName() === "Widget";
+function topField(w) { let f = w; for (let n = 0; n < 50 && present(f.get("Parent")); n++) f = f.get("Parent"); return f; }
+
+/** Form fields that live on these pages leave the form with them (otherwise the removed pages stay in the file). */
+function dropFields(doc, pages) {
+  const gone = new Set();
+  for (const i of pages) for (const a of annotsOf(doc.findPage(i))) if (isWidget(a) && a.isIndirect()) gone.add(a.asIndirect());
+  if (!gone.size) return;
+  const prune = (holder, key) => {
+    const old = listOf(holder.get(key)), keep = [];
+    for (const f of old) {
+      if (f.isIndirect() && gone.has(f.asIndirect())) continue;
+      if (present(f.get("Kids"))) { prune(f, "Kids"); if (!listOf(f.get("Kids")).length) continue; }
+      keep.push(f);
+    }
+    if (keep.length !== old.length) { const a = doc.newArray(); keep.forEach(k => a.push(k)); holder.put(key, a); }
+  };
+  const form = doc.getTrailer().get("Root").get("AcroForm");
+  if (present(form)) prune(form, "Fields");
+}
+
+/** Puts all pages of `src` (a temporary document: it gets changed) into `dst` at page `at`, with their
+ *  highlights, notes, text boxes, form fields and links. */
+function copyPages(dst, src, at) {
+  const n = src.countPages();
+  const links = [];
+  for (let k = 0; k < n; k++) {
+    for (const l of safe(() => src.loadPage(k).getLinks(), [])) {
+      const uri = l.getURI(), out = l.isExternal();
+      const to = out ? -1 : safe(() => src.resolveLink(l), -1);
+      if (out || to >= 0) links.push({ k, box: l.getBounds(), uri, to: typeof to === "number" ? to : -1 });
+    }
+    for (const a of annotsOf(src.findPage(k))) {
+      for (const key of ["P", "StructParent"]) if (present(a.get(key))) a.delete(key);   // they lead back to the old pages
+      const act = a.get("A");
+      if (present(act) && present(act.get("S")) && act.get("S").asName() === "GoTo") a.delete("A");
+    }
   }
-  d.changed = true;
+  const map = dst.newGraftMap();                 // one for the whole file: shared pictures and fonts are copied once
+  const tops = new Map();
+  for (let k = 0; k < n; k++) {
+    map.graftPage(at + k, src, k);
+    const list = dst.newArray();
+    for (const a of annotsOf(src.findPage(k))) {
+      const type = present(a.get("Subtype")) ? a.get("Subtype").asName() : "";
+      if (type === "Link") continue;             // made again below, with the new page numbers
+      const c = map.graftObject(a);
+      list.push(c.isIndirect() ? c : dst.addObject(c));
+      if (type === "Widget") { const t = topField(a); if (t.isIndirect()) tops.set(t.asIndirect(), t); }
+    }
+    if (list.length) dst.findPage(at + k).put("Annots", list);
+  }
+  if (tops.size) addFields(dst, src, map, [...tops.values()]);
+  for (const l of links) {
+    safe(() => dst.loadPage(at + l.k).createLink(l.box, l.to >= 0 ? dst.formatLinkURI({ type: "Fit", chapter: 0, page: at + l.to }) : l.uri), null);
+  }
+}
+
+/** The fields of the copied pages join the form of `dst`; a name that is already taken gets a number. */
+function addFields(dst, src, map, tops) {
+  const root = dst.getTrailer().get("Root");
+  const from = src.getTrailer().get("Root").get("AcroForm");
+  let form = root.get("AcroForm");
+  if (!present(form)) { form = dst.addObject(dst.newDictionary()); root.put("AcroForm", form); form = root.get("AcroForm"); }
+  if (!present(form.get("Fields"))) form.put("Fields", dst.newArray());
+  if (present(from)) {
+    if (!present(form.get("DA")) && present(from.get("DA"))) form.put("DA", map.graftObject(from.get("DA")));
+    const dr = from.get("DR");
+    if (present(dr)) {
+      if (!present(form.get("DR"))) form.put("DR", dst.newDictionary());
+      dr.forEach((group, kind) => {
+        if (!present(group) || !group.isDictionary()) return;
+        const into = form.get("DR");
+        if (!present(into.get(kind))) into.put(kind, dst.newDictionary());
+        group.forEach((v, name) => { if (!present(into.get(kind).get(name))) into.get(kind).put(name, map.graftObject(v)); });
+      });
+    }
+  }
+  const fields = form.get("Fields");
+  const name = (f) => present(f.get("T")) ? f.get("T").asString() : "";
+  const used = new Set(listOf(fields).map(name));
+  for (const t of tops) {
+    const f = map.graftObject(t), base = name(f);
+    if (base) {
+      let free = base;
+      for (let k = 2; used.has(free); k++) free = `${base}_${k}`;
+      if (free !== base) f.put("T", dst.newString(free));
+      used.add(free);
+    }
+    fields.push(f);
+  }
+}
+
+/** Write the bookmarks from a flat list [{title, page, level, obj}] (levels make the tree). The ones that were already
+ *  there (obj) keep their target, zoom, colour...: only what is different is written. */
+export function setOutline(id, list) {
+  const d = D(id), doc = d.doc;
+  op(d, "Bookmarks", () => {
+    const old = new Map(outline(doc).filter(b => b.obj).map(b => [b.obj, b]));
+    const root = doc.getTrailer().get("Root");
+    let top = root.get("Outlines");
+    if (!present(top) || !top.isIndirect()) {
+      top = doc.addObject(doc.newDictionary());
+      top.put("Type", doc.newName("Outlines"));
+      root.put("Outlines", top);
+    }
+    const path = [{ o: top, open: true, kids: [] }];
+    for (const b of list) {
+      const was = old.get(b.obj);
+      old.delete(b.obj);
+      const o = was ? doc.newIndirect(b.obj) : doc.addObject(doc.newDictionary());
+      if (!was || was.title !== b.title) o.put("Title", doc.newString(String(b.title || "Untitled")));
+      if (!was || was.page !== b.page) {
+        for (const key of ["A", "Dest", "SE"]) if (present(o.get(key))) o.delete(key);
+        if (b.page < 0 && b.uri) {
+          const act = doc.newDictionary();
+          act.put("S", doc.newName("URI")); act.put("URI", doc.newString(b.uri));
+          o.put("A", act);
+        } else {
+          const dest = doc.newArray();
+          dest.push(doc.findPage(Math.max(0, Math.min(doc.countPages() - 1, b.page | 0)))); dest.push(doc.newName("Fit"));
+          o.put("Dest", dest);
+        }
+      }
+      const level = Math.max(1, Math.min(path.length, b.level | 0));
+      const count = o.get("Count");
+      const node = { o, open: !(present(count) && count.asNumber() < 0), kids: [] };
+      path.length = level;
+      path[level - 1].kids.push(node);
+      path.push(node);
+    }
+    const put = (o, key, v) => { if (v != null) o.put(key, v); else if (present(o.get(key))) o.delete(key); };
+    const link = (n) => {                        // returns how many rows are visible below n when it is open
+      let rows = 0;
+      n.kids.forEach((k, i) => {
+        k.o.put("Parent", n.o);
+        put(k.o, "Prev", i ? n.kids[i - 1].o : null);
+        put(k.o, "Next", i + 1 < n.kids.length ? n.kids[i + 1].o : null);
+        const below = link(k);
+        rows += 1 + (k.open ? below : 0);
+      });
+      put(n.o, "First", n.kids.length ? n.kids[0].o : null);
+      put(n.o, "Last", n.kids.length ? n.kids[n.kids.length - 1].o : null);
+      put(n.o, "Count", n.kids.length ? doc.newInteger(n.open ? rows : -rows) : null);
+      return rows;
+    };
+    link(path[0]);
+  });
   return info(id);
 }
 
@@ -166,7 +343,8 @@ export function cleanup(id, { meta = true, fonts = true } = {}) {
   }
   if (fonts) safe(() => op(d, "Trim fonts", () => d.doc.subsetFonts()), null);
   d.changed = true;
-  return save(id, { pack: true }).length;
+  d.pack = true;                                 // the real save packs it the same way, so the size is the one shown
+  return save(id).length;
 }
 
 export function undo(id) { const d = D(id); if (d.doc.canUndo()) { d.doc.undo(); d.changed = true; } return info(id); }
@@ -398,6 +576,12 @@ export function addStamp(id, i, rect, imageBytes = null, label = "Stamp", author
   });
 }
 
+/** How far the page is turned when it is shown (0, 90, 180, 270). */
+export function pageRotation(id, i) {
+  const r = D(id).doc.findPage(i).getInheritable("Rotate");
+  return present(r) ? ((r.asNumber() % 360) + 360) % 360 : 0;
+}
+
 export function addRedaction(id, i, rect) {
   const d = D(id);
   return op(d, "Mark redaction", () => {
@@ -558,21 +742,26 @@ function overlay(d, i, draw) {
   do { name = "GPE" + (++n); } while (!xobjs.get(name).isNull());
   xobjs.put(name, xo);
   const stream = d.doc.addStream(`q /${name} Do Q\n`, d.doc.newDictionary());
-  let cont = pobj.get("Contents");
-  if (cont.isArray()) {
-    cont.push(stream);
-  } else {
-    const a = d.doc.newArray();
-    if (!cont.isNull()) {
-      // wrap the old content in q/Q so its graphics state does not leak into ours
-      a.push(d.doc.addStream("q\n", d.doc.newDictionary()));
-      a.push(cont);
-      a.push(d.doc.addStream("Q\n", d.doc.newDictionary()));
-    }
-    a.push(stream);
-    pobj.put("Contents", a);
-  }
+  const cont = pobj.get("Contents");
+  const old = cont.isArray() ? listOf(cont) : cont.isNull() ? [] : [cont];
+  const a = d.doc.newArray();
+  if (old.length && !isWrapped(old)) {
+    // wrap the old content in q/Q so its graphics state (a scale left on by a scanner...) does not leak into ours
+    a.push(d.doc.addStream("q\n", d.doc.newDictionary()));
+    old.forEach(c => a.push(c));
+    a.push(d.doc.addStream("Q\n", d.doc.newDictionary()));
+  } else old.forEach(c => a.push(c));
+  a.push(stream);
+  pobj.put("Contents", a);
   try { page.update(); } catch (_) { /* */ }
+}
+/** True when the page is already "q, old content, Q" followed only by things added here. */
+function isWrapped(parts) {
+  const text = (c) => safe(() => { const b = c.readStream(); return b.getLength() < 60 ? b.asString().trim() : ""; }, "");
+  if (parts.length < 3 || text(parts[0]) !== "q") return false;
+  let k = parts.length - 1;
+  while (k > 0 && /^q \/GPE\d+ Do Q$/.test(text(parts[k]))) k--;
+  return k > 1 && text(parts[k]) === "Q";
 }
 function arr(d, nums) { const a = d.doc.newArray(); for (const v of nums) a.push(d.doc.newReal(v)); return a; }
 
@@ -613,13 +802,35 @@ export function addText(id, i, x, y, text, size = 12, color = "#000000", fontNam
   });
 }
 
+/** The rotation tag a phone writes in a JPEG photo (1 = already upright). PDF viewers ignore it, so we turn the picture. */
+function photoTurn(b) {
+  if (b[0] !== 0xFF || b[1] !== 0xD8) return 1;
+  const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  return safe(() => {
+    for (let p = 2; b[p] === 0xFF && b[p + 1] !== 0xDA; p += 2 + v.getUint16(p + 2)) {
+      if (b[p + 1] !== 0xE1 || v.getUint32(p + 4) !== 0x45786966) continue;        // "Exif"
+      const t = p + 10, le = v.getUint16(t) === 0x4949, dir = t + v.getUint32(t + 4, le);
+      for (let k = 0; k < v.getUint16(dir, le); k++) {
+        const e = dir + 2 + 12 * k;
+        if (v.getUint16(e, le) === 0x0112) { const r = v.getUint16(e + 8, le); return r >= 1 && r <= 8 ? r : 1; }
+      }
+    }
+    return 1;
+  }, 1);
+}
+// for each tag, the matrix that puts the picture upright in the unit square (PDF: y goes up)
+const TURN = { 1: [1, 0, 0, 1, 0, 0], 2: [-1, 0, 0, 1, 1, 0], 3: [-1, 0, 0, -1, 1, 1], 4: [1, 0, 0, -1, 0, 1],
+  5: [0, -1, -1, 0, 1, 1], 6: [0, -1, 1, 0, 0, 1], 7: [0, 1, 1, 0, 0, 0], 8: [0, 1, -1, 0, 1, 0] };
+
 export function addImage(id, i, rect, bytes) {
   const d = D(id);
   return op(d, "Add image", () => {
     const img = new mupdf.Image(bytes);
     overlay(d, i, dev => {
       const w = rect[2] - rect[0], h = rect[3] - rect[1];
-      dev.fillImage(img, [w, 0, 0, h, rect[0], rect[1]], 1);
+      const [a, b, c, e, x, y] = TURN[photoTurn(bytes)];
+      // the same turn, for a picture drawn from the top down
+      dev.fillImage(img, mupdf.Matrix.concat([a, -b, -c, e, x + c, 1 - y - e], [w, 0, 0, h, rect[0], rect[1]]), 1);
     });
     return true;
   });
@@ -823,16 +1034,32 @@ export function duplicatePages(id, pages) {
   const d = D(id);
   return op(d, "Duplicate pages", () => {
     const sorted = [...pages].sort((a, b) => a - b);
-    sorted.forEach((i, k) => d.doc.graftPage(i + k + 1, d.doc, i + k));
+    sorted.forEach((i, k) => {
+      const tmp = onlyPages(rawCopy(d), [i + k]);
+      try { copyPages(d.doc, tmp, i + k + 1); } finally { safe(() => tmp.destroy(), null); }
+    });
     return info(id);
   });
 }
 
+/** Keeps only these pages of a temporary copy, in this order, with everything that is on them. */
+function onlyPages(tmp, pages) {
+  const keep = new Set(pages);
+  const gone = [...Array(tmp.countPages()).keys()].filter(i => !keep.has(i));
+  dropFields(tmp, gone);
+  const root = tmp.getTrailer().get("Root");
+  // whole-document lists that would still name the removed pages
+  for (const key of ["StructTreeRoot", "MarkInfo", "PageLabels", "OpenAction", "Threads"]) if (present(root.get(key))) root.delete(key);
+  const form = root.get("AcroForm");
+  tmp.rearrangePages(pages);                       // MuPDF drops the form here: put it back, without the removed fields
+  if (present(form) && listOf(form.get("Fields")).length) tmp.getTrailer().get("Root").put("AcroForm", form);
+  return tmp;
+}
+
 export function extract(id, pages) {
-  const d = D(id);
-  const out = new mupdf.PDFDocument();
-  pages.forEach((i, k) => out.graftPage(k, d.doc, i));
-  return out.saveToBuffer("garbage=compact,compress=yes").asUint8Array().slice();
+  const tmp = onlyPages(rawCopy(D(id)), pages);
+  try { return tmp.saveToBuffer("garbage=compact,compress=yes,encrypt=none").asUint8Array().slice(); }
+  finally { safe(() => tmp.destroy(), null); }
 }
 
 export function insertFile(id, at, bytes, name = "file.pdf", password = null) {
@@ -842,8 +1069,7 @@ export function insertFile(id, at, bytes, name = "file.pdf", password = null) {
   src = src.asPDF();
   if (src.needsPassword() && !(password && src.authenticatePassword(password))) throw new Error("NEEDS_PASSWORD");
   return op(d, "Insert pages", () => {
-    const n = src.countPages();
-    for (let k = 0; k < n; k++) d.doc.graftPage(at + k, src, k);
+    copyPages(d.doc, src, at);
     return info(id);
   });
 }
@@ -852,13 +1078,13 @@ export function merge(files) {
   // files: [{bytes, name, password}]
   const out = new mupdf.PDFDocument();
   let at = 0;
-  for (const f of files) {
+  for (const [k, f] of files.entries()) {
     let src = mupdf.Document.openDocument(f.bytes, f.name.toLowerCase().endsWith(".pdf") ? "application/pdf" : f.name);
     if (!src.isPDF()) src = convertToPdf(src);
     src = src.asPDF();
-    if (src.needsPassword() && !(f.password && src.authenticatePassword(f.password))) throw new Error("NEEDS_PASSWORD:" + f.name);
-    const n = src.countPages();
-    for (let k = 0; k < n; k++) out.graftPage(at++, src, k);
+    if (src.needsPassword() && !(f.password && src.authenticatePassword(f.password))) throw new Error("NEEDS_PASSWORD:" + k);   // which one: two files can have the same name
+    copyPages(out, src, at);
+    at += src.countPages();
   }
   return out.saveToBuffer("garbage=compact,compress=yes").asUint8Array().slice();
 }
@@ -910,7 +1136,9 @@ export function renderWithoutText(id, i, scale) {
   r.update();
   p.applyRedactions(false, 0, 0, 0);
   const pix = p.toPixmap(mupdf.Matrix.scale(scale, scale), mupdf.ColorSpace.DeviceRGB, false, true);
-  return pix.asPNG().slice();
+  const out = pix.asPNG().slice();
+  for (const o of [pix, r, p, tmp]) safe(() => o.destroy(), null);
+  return out;
 }
 
 /** Images to a new PDF. items: [{bytes, name}] */
@@ -949,6 +1177,8 @@ export function imagesToPdf(items, pageSize = "fit", margin = 0) {
   for (const it of items) {
     const img = new mupdf.Image(it.bytes);
     let w = img.getWidth() * 72 / (img.getXResolution() || 96), h = img.getHeight() * 72 / (img.getYResolution() || 96);
+    const turn = photoTurn(it.bytes);
+    if (turn > 4) [w, h] = [h, w];
     let pw = w + 2 * margin, ph = h + 2 * margin;
     if (pageSize !== "fit") {
       [pw, ph] = sizes[pageSize] || sizes.A4;
@@ -961,7 +1191,8 @@ export function imagesToPdf(items, pageSize = "fit", margin = 0) {
     xo.put("Im0", out.addImage(img));
     res.put("XObject", xo);
     const x = (pw - w) / 2, y = (ph - h) / 2;
-    const page = out.addPage([0, 0, pw, ph], 0, res, `q ${w} 0 0 ${h} ${x} ${y} cm /Im0 Do Q`);
+    const m = mupdf.Matrix.concat(TURN[turn], [w, 0, 0, h, x, y]);
+    const page = out.addPage([0, 0, pw, ph], 0, res, `q ${m.join(" ")} cm /Im0 Do Q`);
     out.insertPage(k++, page);
   }
   return out.saveToBuffer("garbage=compact,compress=yes").asUint8Array().slice();
@@ -981,6 +1212,7 @@ export function rasterize(id, dpi = 120, quality = 70) {
     const res = out.newDictionary(); const xo = out.newDictionary();
     xo.put("Im0", out.addImage(img)); res.put("XObject", xo);
     out.insertPage(i, out.addPage([0, 0, W, H], 0, res, `q ${W} 0 0 ${H} 0 0 cm /Im0 Do Q`));
+    for (const o of [img, pix, p]) o.destroy();  // page by page: long scans used up all the memory
   }
   return out.saveToBuffer("garbage=compact,compress=yes").asUint8Array().slice();
 }
@@ -992,6 +1224,7 @@ export function compressImages(id, maxDim = 1600, quality = 70) {
   op(d, "Compress", () => {
     const n = d.doc.countObjects();
     for (let num = 1; num < n; num++) {
+      const used = [];                           // pictures to free before the next one
       try {
         // note: PDFObject.resolve() corrupts the document in MuPDF.js 1.28, so work on the reference
         const ref = d.doc.newIndirect(num);
@@ -1009,14 +1242,17 @@ export function compressImages(id, maxDim = 1600, quality = 70) {
         const filter = obj.get("Filter");
         const isJpeg = filter.isName() && filter.asName() === "DCTDecode";
         const img = d.doc.loadImage(ref);
+        used.push(img);
         const W = img.getWidth(), H = img.getHeight();
         if (!isJpeg && W * H < 400000) continue;  // small lossless pictures (logos, drawings) stay sharp
         const s = Math.min(1, maxDim / Math.max(W, H));
         const w = Math.max(1, Math.round(W * s)), h = Math.max(1, Math.round(H * s));
         const gray = img.getNumberOfComponents() === 1;
         const pix = new mupdf.Pixmap(gray ? mupdf.ColorSpace.DeviceGray : mupdf.ColorSpace.DeviceRGB, [0, 0, w, h], false);
+        used.push(pix);
         pix.clear(255);
         const dev = new mupdf.DrawDevice(mupdf.Matrix.identity, pix);
+        used.push(dev);
         dev.fillImage(img, [w, 0, 0, h, 0, 0], 1);
         dev.close();
         const jpg = pix.asJPEG(quality);
@@ -1028,7 +1264,7 @@ export function compressImages(id, maxDim = 1600, quality = 70) {
         ref.writeObject(dict);
         ref.writeRawStream(nobj.readRawStream());
         count++;
-      } catch (_) { /* leave this object alone */ }
+      } catch (_) { /* leave this object alone */ } finally { used.reverse().forEach(o => safe(() => o.destroy(), null)); }
     }
   });
   return count;

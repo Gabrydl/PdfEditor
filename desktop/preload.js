@@ -18,7 +18,7 @@ contextBridge.exposeInMainWorld("Desktop", {
   onCloseRequest: (cb) => ipcRenderer.on("close-request", () => cb()),
   closeNow: () => ipcRenderer.send("close-now"),
   ready: () => ipcRenderer.send("ready"),
-  printImages: (imgs, per, title) => ipcRenderer.invoke("print-images", imgs, per, title),
+  printImages: (imgs, per, title, more) => ipcRenderer.invoke("print-images", imgs, per, title, more),
   openWith: (on) => ipcRenderer.invoke("open-with", on),
   openDefaultApps: () => ipcRenderer.send("default-apps"),
   // 1.7.0: languages and the log file

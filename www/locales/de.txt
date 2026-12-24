@@ -214,7 +214,7 @@
 214|Wähle in den Windows-Einstellungen PdfEditor für .pdf-Dateien.
 215|In der Seitenansicht, und auf einen Tab, um sie zu kopieren
 216|Initialen
-217|Initialen {0}{1}
+217|Initialen {0}
 218|Datei einfügen
 219|Seite einfügen
 220|Seiten einfügen
@@ -350,7 +350,6 @@
 350|Seite {0}\n{1}
 351|Seite {0} von {1}
 352|Seite {0} von {1} ·
-353|Seite {0}{1}
 354|Seiten
 355|Seiten hinzugefügt.
 356|Seitenansicht (organisieren)
@@ -446,7 +445,7 @@
 447|Blätter
 448|Kleines Vorschaubild in Zuletzt verwendet zeigen
 449|Unterschrift
-450|Unterschrift {0}{1}
+450|Unterschrift {0}
 451|Wird unterschrieben…
 452|Größe
 453|Folie
@@ -592,3 +591,10 @@
 593|· {0} entfernt
 594|„Mit PdfEditor öffnen“ im Rechtsklickmenü
 595|„{0}“ ist geschützt.
+596|Dieses PDF ist digital signiert
+597|Durch das Speichern der Änderungen wird die digitale Signatur ungültig.
+598|Kopie speichern
+599|Das signierte Original bleibt, wie es ist.
+600|Trotzdem speichern
+601|Andere Programme melden dann, dass die Signatur ungültig ist.
+602|Ein Passwort darf kein Komma enthalten.

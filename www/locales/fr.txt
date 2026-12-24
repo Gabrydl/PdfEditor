@@ -214,7 +214,7 @@
 214|Dans les Paramètres de Windows, choisis PdfEditor pour les fichiers .pdf.
 215|Dans la vue Pages, et sur un onglet pour les copier
 216|Initiales
-217|Initiales {0}{1}
+217|Initiales {0}
 218|Insérer un fichier
 219|Insérer une page
 220|Insérer des pages
@@ -350,7 +350,6 @@
 350|Page {0}\n{1}
 351|Page {0} sur {1}
 352|Page {0} sur {1} ·
-353|Page {0}{1}
 354|Pages
 355|Pages ajoutées.
 356|Vue Pages (organiser)
@@ -446,7 +445,7 @@
 447|Feuilles
 448|Afficher une miniature dans Récents
 449|Signature
-450|Signature {0}{1}
+450|Signature {0}
 451|Signature…
 452|Taille
 453|Diapositive
@@ -592,3 +591,10 @@
 593|· {0} supprimés
 594|« Ouvrir avec PdfEditor » dans le menu du clic droit
 595|« {0} » est protégé.
+596|Ce PDF est signé numériquement
+597|Enregistrer les modifications rend la signature numérique non valide.
+598|Enregistrer une copie
+599|L'original signé reste tel quel.
+600|Enregistrer quand même
+601|Les autres programmes indiqueront que la signature n'est pas valide.
+602|Un mot de passe ne peut pas contenir de virgule.
